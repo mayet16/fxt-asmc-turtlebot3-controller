@@ -4,14 +4,16 @@
 
 The robot's pose at start-up is taken as its starting pose q0 = (start_x, start_y, start_yaw)
 relative to the reference start, so runs can be repeated without restarting Gazebo.
-After `duration` seconds the robot stops, and the log and figures are written to
-results/<run_name>/.
+The reference is one complete lap (`laps`), from rest to rest. When it has ended, the run
+stops as soon as the robot is at the end point (within stop_pos_tol and stop_heading_tol),
+or settle_time seconds after the end at the latest (duration > 0 overrides the run length).
+The robot is then stopped, and the log and figures are written to results/<run_name>/.
 
 inner_loop:=false sends v_c straight to /cmd_vel (kinematic controller only), as a
 baseline for showing what the FxT-ASMC inner loop adds. inner_controller:=casmc swaps
 the inner loop for the paper's classical C-ASMC (Eq. 33-35), the baseline of S5. The node publishes its tracking
-time on /fxt/tracking_time so that the disturbance node can switch disturbances on at
-fixed times. It listens to /fxt/disturbance for logging only; the controller never
+time on /fxt/tracking_time and the end time of the reference on /fxt/reference_end, so
+that the disturbance node can switch disturbances on and off at the right moments. It listens to /fxt/disturbance for logging only; the controller never
 uses it.
 
     ros2 launch fxt_asmc_controller track.launch.py
@@ -28,6 +30,7 @@ from nav_msgs.msg import Odometry, Path
 from std_msgs.msg import Float64
 from geometry_msgs.msg import Vector3
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.signals import SignalHandlerOptions
 
 from fxt_asmc_controller.core import (CASMC, CASMCParams, FxTASMC, FxTASMCParams, KinematicGains,
@@ -50,7 +53,8 @@ class FxTController(Node):
         P = {  # name: default
             'trajectory': 'circle', 'size': 1.0, 'v_ref': 0.15,
             'start_x': -0.3, 'start_y': 0.1, 'start_yaw': 0.0,
-            'duration': 40.0, 'start_delay': 1.0, 'run_name': '',
+            'laps': 1.0, 'ramp_time': 2.0, 'settle_time': 2.0, 'stop_pos_tol': 0.02,
+            'stop_heading_tol': 0.05, 'duration': 0.0, 'start_delay': 1.0, 'run_name': '',
             'kx': 1.0, 'ky': 50.0, 'kphi': 10.0,
             'lam1': 5.0, 'lam2': 5.0, 'beta': 1.5, 'delta': 0.3, 'a': 1.7, 'b': 0.7,
             'Ka': 1.0, 'Kb': 0.5, 'eps': 0.05, 'xi': 2.1, 'eta': 1.1,
@@ -65,9 +69,13 @@ class FxTController(Node):
             self.declare_parameter(name, default)
         g = lambda n: self.get_parameter(n).value  # noqa: E731
 
-        self.traj = make_trajectory(g('trajectory'), g('size'), g('v_ref'))
+        self.traj = make_trajectory(g('trajectory'), g('size'), g('v_ref'), g('laps'), g('ramp_time'))
+        self.ref_end = self.traj.end_time
         self.q0 = np.array([g('start_x'), g('start_y'), g('start_yaw')])
-        self.duration, self.delay = g('duration'), g('start_delay')
+        self.delay = g('start_delay')
+        self.duration = g('duration') if g('duration') > 0 else self.ref_end + g('settle_time')
+        self.stop_tol = (g('stop_pos_tol'), g('stop_heading_tol'))
+        self.end_reason = None
         self.kin = KinematicGains(g('kx'), g('ky'), g('kphi'))
         two = lambda n: (g(n), g(n))  # noqa: E731
         self.inner_name = g('inner_controller').lower()
@@ -98,6 +106,9 @@ class FxTController(Node):
         self.ref_pub = self.create_publisher(Path, 'fxt/reference_path', 1)
         self.act_pub = self.create_publisher(Path, 'fxt/actual_path', 1)
         self.time_pub = self.create_publisher(Float64, 'fxt/tracking_time', 10)
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.end_pub = self.create_publisher(Float64, 'fxt/reference_end', latched)
+        self.end_pub.publish(Float64(data=float(self.ref_end)))
         self.create_subscription(Odometry, 'odom', self.on_odom, 20)
         self.create_subscription(Vector3, 'fxt/disturbance', self.on_disturbance, 10)
         self.dist = (0.0, 0.0)
@@ -120,7 +131,8 @@ class FxTController(Node):
         elif self.inner_name == 'casmc':
             self.get_logger().warn('inner_controller=casmc: classical C-ASMC inner loop (baseline run)')
         self.get_logger().info(f"waiting for /odom ... ({g('trajectory')}, v_ref={g('v_ref')} m/s, "
-                               f"start offset {tuple(self.q0)}, {self.duration:.0f} s)")
+                               f"start offset {tuple(self.q0)}, reference {g('laps'):g} lap(s) "
+                               f"ending at {self.ref_end:.1f} s, run at most {self.duration:.1f} s)")
 
     # ------------------------------------------------------------------
     def on_odom(self, msg):
@@ -148,6 +160,7 @@ class FxTController(Node):
             self.send(0.0, 0.0)
             return
         if t > self.duration:
+            self.end_reason = self.end_reason or (f'time limit {self.duration:.1f} s reached')
             self.finish()
             return
         if self.max_range > 0 and math.hypot(*(q[:2] - self.q_start[:2])) > self.max_range:
@@ -162,6 +175,13 @@ class FxTController(Node):
         q_d_F, v_d, w_d = self.traj(t)
         q_d = compose(self.T, q_d_F)            # reference in odom
         e_p = posture_error(q, q_d)
+        if t >= self.ref_end and math.hypot(e_p[0], e_p[1]) < self.stop_tol[0] \
+                and abs(e_p[2]) < self.stop_tol[1]:
+            self.end_reason = (f'reference completed at {self.ref_end:.1f} s, robot at the end point '
+                               f'at {t:.1f} s')
+            self.get_logger().info(self.end_reason + ': stopping')
+            self.finish()
+            return
         v_c, _ = self.limit(kinematic_control(e_p, v_d, w_d, self.kin))
         v_c_dot = np.zeros(2) if self.vc_prev is None else (v_c - self.vc_prev) / dt
         self.vc_prev = v_c
@@ -236,7 +256,7 @@ class FxTController(Node):
         path = Path()
         path.header.frame_id = 'odom'
         path.header.stamp = self.get_clock().now().to_msg()
-        for k in range(int(self.duration * 5) + 1):
+        for k in range(int(self.ref_end * 5) + 1):
             qd = compose(self.T, self.traj(k / 5.0)[0])
             ps = PoseStamped()
             ps.header = path.header
@@ -253,6 +273,7 @@ class FxTController(Node):
             wr = csv.writer(f)
             wr.writerow(LOG_FIELDS)
             wr.writerows(self.rows)
+        end = self.end_summary()
         try:   # imported here so a missing matplotlib can't stop the robot run; log.csv is already saved
             from fxt_asmc_controller.plot_results import plot
             _, summary = plot(self.out_dir)
@@ -260,8 +281,23 @@ class FxTController(Node):
                 self.get_logger().info(line)
         except Exception as exc:
             self.get_logger().warn(f'plotting failed: {exc}')
+        with open(os.path.join(self.out_dir, 'summary.txt'), 'a') as f:
+            f.write(end)
+        for line in end.strip().splitlines():
+            self.get_logger().info(line)
         self.get_logger().info(f'run finished, results in {self.out_dir}')
         raise SystemExit
+
+    def end_summary(self):
+        """How the run ended: reference end time, stop time, final distance to the end point."""
+        if not self.rows:
+            return ''
+        last = self.rows[-1]
+        ex, ey, ephi = last[7], last[8], last[9]
+        reason = self.end_reason or 'stopped by the user (Ctrl+C)'
+        return (f"reference: {self.traj.tau_end / self.traj.base.lap_time:g} lap(s), ends at {self.ref_end:.1f} s\n"
+                f"run ended at {last[0]:.1f} s: {reason}\n"
+                f"final error to the end point: {1000 * math.hypot(ex, ey):.1f} mm, {ephi:+.3f} rad\n")
 
 
 def main():

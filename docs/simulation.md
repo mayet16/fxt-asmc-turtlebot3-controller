@@ -24,7 +24,7 @@ In a second terminal, from the package folder (results are written to `results/<
 ros2 launch fxt_asmc_controller track.launch.py run_name:=my_test
 ```
 
-The robot starts at an offset from the reference (`start_x`, `start_y`, `start_yaw`), converges onto the path and stops after `duration` seconds. In RViz the reference is the thick blue line and the robot path the thin red line. The run writes `log.csv`, `summary.txt` and the figures `trajectory.png`, `posture_errors.png`, `velocity_errors.png`, `commands.png` and `adaptive_gains.png`.
+The robot starts at an offset from the reference (`start_x`, `start_y`, `start_yaw`) and converges onto the path. The reference is **one complete lap**: it starts from rest, speeds up smoothly over `ramp_time` (2 s), runs once round the closed path, slows down to rest at its start point, and stays there. As soon as the robot has reached that end point (within 2 cm and 0.05 rad), the run stops; if it does not get there, the run stops `settle_time` (2 s) after the end of the reference. `summary.txt` records how the run ended and the final error to the end point. In RViz the reference is the thick blue line and the robot path the thin red line. The run writes `log.csv`, `summary.txt` and the figures `trajectory.png`, `posture_errors.png`, `velocity_errors.png`, `commands.png` and `adaptive_gains.png`.
 
 Gazebo can stay open between runs. The reference is placed relative to the robot's pose at the start of each run, so successive runs appear at different places in RViz. The saved figures are drawn in the reference frame and are directly comparable.
 
@@ -35,20 +35,22 @@ Any argument left out takes its value from `config/fxt_params.yaml`.
 |---|---|
 | `trajectory` | `circle` or `eight` |
 | `size` | circle radius / figure-eight half-width [m] |
-| `duration` | length of the run [s] |
+| `laps` | number of complete laps of the reference (default 1) |
+| `duration` | run length override [s]; 0 (default) = automatic: end of the reference + `settle_time` |
 | `start_x`, `start_y`, `start_yaw` | robot start pose relative to the reference start |
 | `disturbance:=true` | insert the disturbance injector between the controller and the robot |
 | `inner_loop:=false` | kinematic controller only (baseline) |
 | `inner_controller:=casmc` | C-ASMC instead of FxT-ASMC (baseline) |
 | `tau_v`, `tau_w` | speed-loop time constants used by the controller's model |
-| `v_step`, `v_noise`, `v_on`, `w_step`, `w_noise`, `w_on` | disturbance size and switch-on time |
+| `v_step`, `v_noise`, `w_step`, `w_noise` | disturbance size |
+| `v_on_frac`, `w_on_frac` (or `v_on`, `w_on` in seconds) | disturbance switch-on time, as a fraction of the lap (default 0.35 and 0.6) |
 | `sim:=false`, `max_range`, `cmd_stamped` | real-robot options (see `real_robot.md`) |
 
 Examples:
 
 ```bash
 ros2 launch fxt_asmc_controller track.launch.py start_x:=0.3 start_y:=-0.4 run_name:=start_c
-ros2 launch fxt_asmc_controller track.launch.py trajectory:=eight duration:=70.0 run_name:=eight
+ros2 launch fxt_asmc_controller track.launch.py trajectory:=eight run_name:=eight
 ros2 launch fxt_asmc_controller track.launch.py disturbance:=true run_name:=dist_fxt
 ros2 launch fxt_asmc_controller track.launch.py disturbance:=true inner_loop:=false run_name:=dist_kin
 ros2 run fxt_asmc_controller compare_runs dist_compare dist_fxt:FxT-ASMC dist_kin:"kinematic only"
@@ -62,11 +64,11 @@ ros2 run fxt_asmc_controller compare_runs dist_compare dist_fxt:FxT-ASMC dist_ki
 
 ```
 controller ──cmd_vel_raw──► [ + d(t), limit ] ──cmd_vel──► robot
-d_v(t) = v_step + v_noise·U(−1, 1)   for t ≥ v_on    (default 0.03 ± 0.01 m/s from 10 s)
-d_ω(t) = w_step + w_noise·U(−1, 1)   for t ≥ w_on    (default 0.3 ± 0.1 rad/s from 20 s)
+d_v(t) = v_step + v_noise·U(−1, 1)   for v_on ≤ t < T_end   (default 0.03 ± 0.01 m/s from 35 % of the lap)
+d_ω(t) = w_step + w_noise·U(−1, 1)   for w_on ≤ t < T_end   (default 0.3 ± 0.1 rad/s from 60 % of the lap)
 ```
 
-The controller does not know d(t). It represents an actuator bias plus noise (unequal motors, a slope, wheel slip). This is the `/cmd_vel` equivalent of the paper's Scenario 2.
+T_end is the end of the reference lap; the noise is uniform, drawn anew at every control step (fixed seed, so runs are repeatable). The controller does not know d(t). It represents an actuator bias plus noise (unequal motors, a slope, wheel slip). This is the `/cmd_vel` equivalent of the paper's Scenario 2.
 
 ## 4. Experiment scripts
 

@@ -68,14 +68,15 @@ ask() {  # ask <start letter or text> <run name>
   return 0
 }
 
-# run <start> <trajectory> <duration> <max_range> <run_name> [extra launch args...]
+# run <start> <trajectory> <max_range> <run_name> [extra launch args...]
+# Each run is one complete lap; the robot stops by itself at the end point.
 run() {
-  local s=$1 traj=$2 dur=$3 range=$4 name=$5; shift 5
+  local s=$1 traj=$2 range=$3 name=$4; shift 4
   ask "$s" "$name" || return 0
   local size=$SIZE
   if [[ $ARENA == small ]]; then [[ $traj == circle ]] && size=0.35 || size=0.5; fi
   ros2 launch fxt_asmc_controller track.launch.py sim:=false cmd_stamped:=$CMD_STAMPED \
-    trajectory:=$traj size:=$size duration:=$dur max_range:=$range run_name:=$name \
+    trajectory:=$traj size:=$size max_range:=$range run_name:=$name \
     ${START[$s]} "${EXTRA[@]}" "$@" || true
 }
 cmp() { ros2 run fxt_asmc_controller compare_runs "$@" || true; }
@@ -94,36 +95,34 @@ R0)
   fi ;;
 R1)
   if [[ $ARENA == small ]]; then
-    for s in A C D E; do run $s circle 30.0 $RC R1_$s; done
+    for s in A C D E; do run $s circle $RC R1_$s; done
     cmp R1_compare "R1_A:A (-0.15, 0.05, 0)" "R1_C:C (0.15, -0.15, 0)" "R1_D:D (0, 0.2, π/4)" "R1_E:E (-0.15, 0.15, 0)"
   else
-    for s in A B C D; do run $s circle 30.0 $RC R1_$s; done
+    for s in A B C D; do run $s circle $RC R1_$s; done
     cmp R1_compare "R1_A:A (-0.3, 0.1, 0)" "R1_B:B (-0.3, 0.4, 0)" "R1_C:C (0.3, -0.4, 0)" "R1_D:D (0, 0.5, π/4)"
   fi ;;
 R2)
-  run A circle 40.0 $RC R2_fxt disturbance:=true
-  run A circle 40.0 $RC R2_kin disturbance:=true inner_loop:=false
+  run A circle $RC R2_fxt disturbance:=true
+  run A circle $RC R2_kin disturbance:=true inner_loop:=false
   cmp R2_compare "R2_fxt:FxT-ASMC" "R2_kin:kinematic only" ;;
 R3)
-  DE=70.0; [[ $ARENA == small ]] && DE=50.0     # one lap: 59 s at size 1, 30 s at size 0.5
-  run A eight $DE $RE R3_eight
-  run A eight $DE $RE R3_eight_dist_fxt disturbance:=true
-  run A eight $DE $RE R3_eight_dist_kin disturbance:=true inner_loop:=false
+  run A eight $RE R3_eight
+  run A eight $RE R3_eight_dist_fxt disturbance:=true
+  run A eight $RE R3_eight_dist_kin disturbance:=true inner_loop:=false
   cmp R3_compare "R3_eight_dist_fxt:FxT-ASMC" "R3_eight_dist_kin:kinematic only" ;;
 R4)
   T_V=${TAU_V:-0.13}; T_W=${TAU_W:-0.05}
-  run A circle 40.0 $RC R4_tau_x3 disturbance:=true \
+  run A circle $RC R4_tau_x3 disturbance:=true \
     tau_v:=$(python3 -c "print(3*$T_V)") tau_w:=$(python3 -c "print(3*$T_W)")
-  run A circle 40.0 $RC R4_tau_div3 disturbance:=true \
+  run A circle $RC R4_tau_div3 disturbance:=true \
     tau_v:=$(python3 -c "print($T_V/3)") tau_w:=$(python3 -c "print($T_W/3)")
   cmp R4_compare "R2_fxt:τ identified" "R4_tau_x3:τ ×3" "R4_tau_div3:τ ÷3" "R2_kin:kinematic only" ;;
 R5)
-  run E circle 40.0 $RC R5_circle_fxt disturbance:=true
-  run E circle 40.0 $RC R5_circle_casmc disturbance:=true inner_controller:=casmc
+  run E circle $RC R5_circle_fxt disturbance:=true
+  run E circle $RC R5_circle_casmc disturbance:=true inner_controller:=casmc
   cmp R5_circle_compare "R5_circle_fxt:FxT-ASMC" "R5_circle_casmc:C-ASMC (λ=10, β=0.5)"
-  DE=70.0; [[ $ARENA == small ]] && DE=50.0
-  run E eight $DE $RE R5_eight_fxt disturbance:=true
-  run E eight $DE $RE R5_eight_casmc disturbance:=true inner_controller:=casmc
+  run E eight $RE R5_eight_fxt disturbance:=true
+  run E eight $RE R5_eight_casmc disturbance:=true inner_controller:=casmc
   cmp R5_eight_compare "R5_eight_fxt:FxT-ASMC" "R5_eight_casmc:C-ASMC (λ=10, β=0.5)" ;;
 *) echo "unknown scenario $WHICH"; exit 1 ;;
 esac

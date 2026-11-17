@@ -36,7 +36,20 @@ The paper proves that σ reaches zero in a fixed time (independent of the initia
 | Nonlinear control | unicycle kinematics with cos/sin of the heading error; nonlinear sliding surface and fractional-power reaching law; no linearisation |
 | Robustness | sliding-mode inner loop with a per-channel adaptive switching gain |
 
-## 2. Adaptation to the TurtleBot3 Burger
+## 2. Reference trajectories
+
+Two closed paths are used, both from the paper: a **circle** (constant curvature) and a **figure-eight** (Lissajous x = A sin(Ωt), y = (A/2) sin(2Ωt), whose curvature changes sign). The robot always starts away from the reference start (`start_x`, `start_y`, `start_yaw`).
+
+Each run is **one complete lap**. The path is followed in a warped time τ(t) with dτ/dt = g(t), where g rises smoothly (half cosine) from 0 to 1 over `ramp_time`, stays at 1, and returns to 0 over the last `ramp_time`. The geometry is unchanged; only the speed along the path is scaled (v_d = g·v_nominal, ω_d = g·ω_nominal). The reference therefore starts and ends at rest, and ends exactly at its start point. After it has ended, the run stops as soon as the robot has reached the end point (2 cm, 0.05 rad), or `settle_time` later at the latest.
+
+| Path | Size | Lap (with the 2 s ramps) |
+|---|---|---|
+| circle | radius 1 m / 0.35 m | 43.9 s / 16.7 s |
+| figure-eight | 2 × 1 m / 1 × 0.5 m | 61.2 s / 31.6 s |
+
+(peak reference speed 0.15 m/s)
+
+## 3. Adaptation to the TurtleBot3 Burger
 
 The paper commands **motor voltages**. On the Burger the motors are driven by the OpenCR board and the Dynamixel servos, whose firmware and operating modes are left unchanged. The only command interface is **`/cmd_vel`** (linear and angular velocity).
 
@@ -48,7 +61,7 @@ dv/dt = (u − v)/τ + D        f0 = −v/τ,   g0 = diag(1/τ)
 
 τ is identified with a step test (`ros2 run fxt_asmc_controller step_test`). Everything the model leaves out (acceleration limits, delays, wheel slip, the injected disturbance) is lumped into D, which the adaptive switching gain compensates. The inner loop thus becomes a robust velocity tracker wrapped around the robot's own speed controller, and the fixed-time and adaptive properties apply to this simpler plant.
 
-## 3. Implementation choices
+## 4. Implementation choices
 
 | # | Issue | Choice |
 |---|---|---|
@@ -61,7 +74,7 @@ dv/dt = (u − v)/τ + D        f0 = −v/τ,   g0 = diag(1/τ)
 | 7 | Eq. 16 integrated with explicit Euler diverges for k·dt > 2 (k = 100 at 30 Hz) | exact discrete update of the first-order filter |
 | 8 | Paper gains (λ = 60, Ka = Kb = 40, κ = 10/10/7) were designed for a voltage-driven prototype; on the 30 Hz velocity-commanded Burger they saturate and chatter | retuned offline (`offline/burger_sim.py`): κ = (1, 50, 10), λ = 5, Ka = 1, Kb = 0.5 |
 
-## 4. Command limits and anti-windup
+## 5. Command limits and anti-windup
 
 **Wheel-speed limit.** A (v, ω) pair is executable only if both wheels stay within their speed limit:
 
@@ -73,7 +86,7 @@ Gazebo silently clips infeasible commands, but the real robot rejects the wheel 
 
 **Anti-windup.** When the command had to be limited, the integrators of the inner loop (Θ and the adaptive gains, or ∫e and Γ̂ for C-ASMC) are not updated in that step (conditional integration). Without this, σ grows without bound while the robot cannot follow, and the controller is stuck at the limit for a long time after the cause has gone.
 
-## 5. Baseline controllers used for comparison
+## 6. Baseline controllers used for comparison
 
 - **Kinematic controller only** (`inner_loop:=false`): v_c is sent directly to `/cmd_vel`. It shows what the inner loop adds.
 - **C-ASMC** (`inner_controller:=casmc`): the classical adaptive sliding mode controller the paper compares against (Eq. 33–35), with a PI sliding surface σ = e + λ∫e, adaptive gain α1·dΓ̂/dt + α2·Γ̂ = |σ|, and u = g0⁻¹[dv_c/dt + λe − f0 + βσ + Γ̂·sgn(σ)]. It was retuned with the same procedure as FxT-ASMC (λ = 10, β = 0.5; `offline/casmc_compare.py`).

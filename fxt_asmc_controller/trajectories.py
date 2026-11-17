@@ -2,6 +2,8 @@
 
 Every trajectory is defined in its own frame F and starts at the origin of F.
 reference(t) returns (q_d, v_d, w_d) with q_d = [x_d, y_d, phi_d] in F.
+Circle and FigureEight are periodic (lap_time); make_trajectory() wraps them in
+FiniteTrajectory, which runs a whole number of laps from rest to rest.
 """
 import math
 
@@ -14,6 +16,7 @@ class Circle:
     def __init__(self, radius=1.0, v_ref=0.15):
         self.R, self.v = radius, v_ref
         self.w = v_ref / radius
+        self.lap_time = 2.0 * math.pi * radius / v_ref
 
     def __call__(self, t):
         th = self.w * t
@@ -29,6 +32,7 @@ class FigureEight:
     def __init__(self, size=1.0, v_ref=0.15):
         self.A = size
         self.W = v_ref / (size * math.sqrt(2.0))
+        self.lap_time = 2.0 * math.pi / self.W
 
     def __call__(self, t):
         A, W = self.A, self.W
@@ -42,12 +46,54 @@ class FigureEight:
         return np.array([x, y, math.atan2(dy, dx)]), v, w
 
 
-def make_trajectory(name, size, v_ref):
+class FiniteTrajectory:
+    """A whole number of laps of a periodic path, from rest to rest.
+
+    The path is followed in a warped time tau(t) with d(tau)/dt = g(t): g rises smoothly
+    (half cosine) from 0 to 1 over ramp_time, stays at 1, and falls back to 0 over the
+    last ramp_time. The path itself is unchanged; only the speed along it is scaled,
+    v_d = g·v_nominal and w_d = g·w_nominal. Each ramp loses ramp_time/2 of path time,
+    so the reference ends at end_time = laps·lap_time + ramp_time, exactly at its start
+    point (closed path), and stays there with v_d = w_d = 0.
+    """
+
+    def __init__(self, base, laps=1.0, ramp_time=2.0):
+        self.base = base
+        self.tau_end = laps * base.lap_time
+        self.ramp = max(0.0, min(ramp_time, self.tau_end))
+        self.end_time = self.tau_end + self.ramp
+
+    def _tau_and_g(self, t):
+        r, T = self.ramp, self.end_time
+        if t <= 0.0:
+            return 0.0, 0.0
+        if t >= T:
+            return self.tau_end, 0.0
+        if r <= 0.0:
+            return t, 1.0
+        if t < r:                                    # speed-up: g = (1 - cos(pi t/r))/2
+            return 0.5 * (t - r / math.pi * math.sin(math.pi * t / r)), \
+                0.5 * (1.0 - math.cos(math.pi * t / r))
+        if t > T - r:                                # slow-down, mirror image of the speed-up
+            s = T - t
+            return self.tau_end - 0.5 * (s - r / math.pi * math.sin(math.pi * s / r)), \
+                0.5 * (1.0 - math.cos(math.pi * s / r))
+        return t - 0.5 * r, 1.0
+
+    def __call__(self, t):
+        tau, g = self._tau_and_g(t)
+        q, v, w = self.base(tau)
+        return q, g * v, g * w
+
+
+def make_trajectory(name, size, v_ref, laps=1.0, ramp_time=2.0):
     if name == 'circle':
-        return Circle(size, v_ref)
-    if name in ('eight', 'figure_eight'):
-        return FigureEight(size, v_ref)
-    raise ValueError(f'unknown trajectory {name!r} (use circle or eight)')
+        base = Circle(size, v_ref)
+    elif name in ('eight', 'figure_eight'):
+        base = FigureEight(size, v_ref)
+    else:
+        raise ValueError(f'unknown trajectory {name!r} (use circle or eight)')
+    return FiniteTrajectory(base, laps, ramp_time)
 
 
 # --- SE(2) poses [x, y, phi] --------------------------------------------------------------

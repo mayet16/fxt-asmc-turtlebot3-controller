@@ -61,13 +61,13 @@ Small arena (`ARENA=small`): circle of radius 0.35 m (its centre 35 cm to the le
 | R4 | `bash experiments/real.sh R4` | wrong τ (×3, ÷3) with disturbance |
 | R5 | `bash experiments/real.sh R5` | FxT-ASMC vs C-ASMC, circle and figure-eight |
 
-Environment variables read by the script: `TAU_V`, `TAU_W`, `CMD_STAMPED`, `ARENA` (`small` or `large`), `SIZE` (large arena only). Results go to `results/R*/`, with the same figures and `comparison.txt` as in simulation.
+Each run is one complete lap of the reference; the robot stops by itself at the end point. Environment variables read by the script: `TAU_V`, `TAU_W`, `CMD_STAMPED`, `ARENA` (`small` or `large`), `SIZE` (large arena only). Results go to `results/R*/`, with the same figures and `comparison.txt` as in simulation.
 
 ## 5. Safety
 
 - **Ctrl+C** in the run terminal stops the robot, and the run is still saved.
 - The controller stops the robot if it moves further than `max_range` from its start, or if `/odom` stops arriving for 0.5 s (it continues when odometry comes back).
-- Every command is limited to what the wheels can execute (see `design.md`, section 4).
+- Every command is limited to what the wheels can execute (see `design.md`, section 5).
 - Manual stop from any terminal:
   ```bash
   ros2 topic pub --once /cmd_vel geometry_msgs/msg/TwistStamped "{}"     # or geometry_msgs/msg/Twist

@@ -74,9 +74,8 @@ def ref_extent(name, size, starts, v_ref=0.15):
 def floor_points(name, size, step=0.15):
     """Points every ~step metres along one lap of the reference, from O (x along the arrow, y left)."""
     traj = make_trajectory(name, size, 0.15)
-    period = 2 * math.pi * size / 0.15 if name == "circle" else 2 * math.pi / traj.W
     pts, last = [], None
-    for t in np.arange(0, period, 0.05):
+    for t in np.arange(0, traj.end_time, 0.05):
         p = traj(t)[0][:2]
         if last is None or np.hypot(*(p - last)) >= step:
             pts.append(p); last = p

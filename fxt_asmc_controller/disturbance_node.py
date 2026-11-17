@@ -7,18 +7,21 @@ D = d/tau on the velocity dynamics: an unknown actuator bias plus noise. This is
 the /cmd_vel counterpart of the paper's Scenario 2 (Fig. 6), where a step plus
 random noise hits channel 1 first and channel 2 later.
 
-    d_v(t) = v_step + v_noise*U(-1,1)   for t >= v_on
-    d_w(t) = w_step + w_noise*U(-1,1)   for t >= w_on
+    d_v(t) = v_step + v_noise*U(-1,1)   for v_on <= t < T_end
+    d_w(t) = w_step + w_noise*U(-1,1)   for w_on <= t < T_end
 
-The time t is the controller's tracking time (/fxt/tracking_time). The disturbance
-actually applied (after limiting to what the Burger's wheels can do) is published on
-/fxt/disturbance (Vector3: x = v, z = w) for logging.
+The time t is the controller's tracking time (/fxt/tracking_time); T_end is the end of the
+reference lap (/fxt/reference_end). By default (v_on, w_on < 0) the disturbances switch on
+at a fixed fraction of the lap (v_on_frac, w_on_frac), so a short lap gets both of them too.
+The disturbance actually applied (after limiting to what the Burger's wheels can do) is
+published on /fxt/disturbance (Vector3: x = v, z = w) for logging.
 """
 import numpy as np
 import rclpy
 from geometry_msgs.msg import Twist, TwistStamped, Vector3
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import Float64
 
@@ -28,8 +31,8 @@ from fxt_asmc_controller.core import limit_cmd
 class DisturbanceInjector(Node):
     def __init__(self):
         super().__init__('fxt_disturbance')
-        P = {'v_step': 0.03, 'v_noise': 0.01, 'v_on': 10.0,
-             'w_step': 0.3, 'w_noise': 0.1, 'w_on': 20.0,
+        P = {'v_step': 0.03, 'v_noise': 0.01, 'v_on': -1.0, 'v_on_frac': 0.35,
+             'w_step': 0.3, 'w_noise': 0.1, 'w_on': -1.0, 'w_on_frac': 0.6,
              'v_max': 0.22, 'w_max': 2.84, 'wheel_max': 0.22, 'wheel_separation': 0.160,
              'cmd_stamped': True, 'seed': 7}
         for name, default in P.items():
@@ -38,25 +41,35 @@ class DisturbanceInjector(Node):
         self.p = {n: g(n) for n in P}
         self.rng = np.random.default_rng(self.p['seed'])
         self.t = None
+        self.t_end = None
         msg_type = TwistStamped if self.p['cmd_stamped'] else Twist
         self.pub = self.create_publisher(msg_type, 'cmd_vel', 10)
         self.dist_pub = self.create_publisher(Vector3, 'fxt/disturbance', 10)
         self.create_subscription(msg_type, 'cmd_vel_raw', self.on_cmd, 10)
         self.create_subscription(Float64, 'fxt/tracking_time', self.on_time, 10)
-        p = self.p
-        self.get_logger().info(
-            f"disturbance: v {p['v_step']}±{p['v_noise']} m/s from {p['v_on']} s, "
-            f"ω {p['w_step']}±{p['w_noise']} rad/s from {p['w_on']} s")
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(Float64, 'fxt/reference_end', self.on_end, latched)
 
     def on_time(self, msg):
         self.t = msg.data
 
+    def on_end(self, msg):
+        p, self.t_end = self.p, msg.data
+        self.v_on = p['v_on'] if p['v_on'] >= 0 else p['v_on_frac'] * self.t_end
+        self.w_on = p['w_on'] if p['w_on'] >= 0 else p['w_on_frac'] * self.t_end
+        self.get_logger().info(
+            f"disturbance: v {p['v_step']}±{p['v_noise']} m/s from {self.v_on:.1f} s, "
+            f"ω {p['w_step']}±{p['w_noise']} rad/s from {self.w_on:.1f} s, "
+            f"both off at the end of the reference ({self.t_end:.1f} s)")
+
     def disturbance(self):
         p, t = self.p, self.t
         dv = dw = 0.0
-        if t is not None and t >= p['v_on']:
+        if t is None or self.t_end is None or t >= self.t_end:
+            return dv, dw
+        if t >= self.v_on:
             dv = p['v_step'] + p['v_noise'] * self.rng.uniform(-1, 1)
-        if t is not None and t >= p['w_on']:
+        if t >= self.w_on:
             dw = p['w_step'] + p['w_noise'] * self.rng.uniform(-1, 1)
         return dv, dw
 

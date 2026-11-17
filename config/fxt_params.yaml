@@ -7,7 +7,12 @@ fxt_controller:
     trajectory: circle        # circle | eight
     size: 1.0                 # circle radius / figure-eight half-width [m]
     v_ref: 0.15               # reference speed [m/s]
-    duration: 40.0            # length of the run [s]
+    laps: 1.0                 # the reference is this many complete laps, from rest to rest
+    ramp_time: 2.0            # smooth speed-up at the start and slow-down at the end [s]
+    settle_time: 2.0          # after the reference ends: stop as soon as the robot is at the end
+    stop_pos_tol: 0.02        #   point (within these tolerances [m], [rad]), at the latest
+    stop_heading_tol: 0.05    #   settle_time seconds after the end
+    duration: 0.0             # 0 = automatic (end of the reference + settle_time); > 0 overrides [s]
     start_delay: 1.0          # wait before tracking starts [s]
 
     # robot's starting pose relative to the reference start (must not be zero)

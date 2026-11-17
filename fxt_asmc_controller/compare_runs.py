@@ -77,6 +77,8 @@ def compare(out_name, run_args):
              f"{'':>14s}  " + '  '.join(f"{'RMS pos | max pos [mm] | RMS φ [rad]':>34s}" for _ in runs)]
     for a, b in zip(edges[:-1], edges[1:]):
         a2 = a + 2.0 if a > 0 else min(6.0, b)   # skip the 2 s transient after a switch, and the initial convergence
+        if b - a2 < 0.5:                          # nothing left of this window (short lap)
+            continue
         cells = []
         for d, _ in runs:
             s = window_stats(d, a2, b)
