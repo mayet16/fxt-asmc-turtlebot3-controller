@@ -1,0 +1,99 @@
+"""Disturbance injector between the controller and the robot.
+
+    controller ──cmd_vel_raw──► [ + d(t), limit ] ──cmd_vel──► robot
+
+With the plant dv/dt = (u - v)/tau, adding d to the command is a disturbance
+D = d/tau on the velocity dynamics: an unknown actuator bias plus noise. This is
+the /cmd_vel counterpart of the paper's Scenario 2 (Fig. 6), where a step plus
+random noise hits channel 1 first and channel 2 later.
+
+    d_v(t) = v_step + v_noise*U(-1,1)   for t >= v_on
+    d_w(t) = w_step + w_noise*U(-1,1)   for t >= w_on
+
+The time t is the controller's tracking time (/fxt/tracking_time). The disturbance
+actually applied (after limiting to what the Burger's wheels can do) is published on
+/fxt/disturbance (Vector3: x = v, z = w) for logging.
+"""
+import numpy as np
+import rclpy
+from geometry_msgs.msg import Twist, TwistStamped, Vector3
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.signals import SignalHandlerOptions
+from std_msgs.msg import Float64
+
+from fxt_asmc_controller.core import limit_cmd
+
+
+class DisturbanceInjector(Node):
+    def __init__(self):
+        super().__init__('fxt_disturbance')
+        P = {'v_step': 0.03, 'v_noise': 0.01, 'v_on': 10.0,
+             'w_step': 0.3, 'w_noise': 0.1, 'w_on': 20.0,
+             'v_max': 0.22, 'w_max': 2.84, 'wheel_max': 0.22, 'wheel_separation': 0.160,
+             'cmd_stamped': True, 'seed': 7}
+        for name, default in P.items():
+            self.declare_parameter(name, default)
+        g = lambda n: self.get_parameter(n).value  # noqa: E731
+        self.p = {n: g(n) for n in P}
+        self.rng = np.random.default_rng(self.p['seed'])
+        self.t = None
+        msg_type = TwistStamped if self.p['cmd_stamped'] else Twist
+        self.pub = self.create_publisher(msg_type, 'cmd_vel', 10)
+        self.dist_pub = self.create_publisher(Vector3, 'fxt/disturbance', 10)
+        self.create_subscription(msg_type, 'cmd_vel_raw', self.on_cmd, 10)
+        self.create_subscription(Float64, 'fxt/tracking_time', self.on_time, 10)
+        p = self.p
+        self.get_logger().info(
+            f"disturbance: v {p['v_step']}±{p['v_noise']} m/s from {p['v_on']} s, "
+            f"ω {p['w_step']}±{p['w_noise']} rad/s from {p['w_on']} s")
+
+    def on_time(self, msg):
+        self.t = msg.data
+
+    def disturbance(self):
+        p, t = self.p, self.t
+        dv = dw = 0.0
+        if t is not None and t >= p['v_on']:
+            dv = p['v_step'] + p['v_noise'] * self.rng.uniform(-1, 1)
+        if t is not None and t >= p['w_on']:
+            dw = p['w_step'] + p['w_noise'] * self.rng.uniform(-1, 1)
+        return dv, dw
+
+    def on_cmd(self, msg):
+        tw = msg.twist if isinstance(msg, TwistStamped) else msg
+        v0, w0 = tw.linear.x, tw.angular.z
+        dv, dw = self.disturbance()
+        if v0 == 0.0 and w0 == 0.0:
+            dv = dw = 0.0                      # exact zero = waiting/stop command: pass it through
+        p = self.p
+        (v, w), _ = limit_cmd((v0 + dv, w0 + dw), p['v_max'], p['w_max'], p['wheel_max'],
+                              p['wheel_separation'] / 2.0)
+        tw.linear.x, tw.angular.z = float(v), float(w)
+        self.pub.publish(msg)
+        self.dist_pub.publish(Vector3(x=v - v0, y=0.0, z=w - w0))
+
+    def stop(self):
+        msg = TwistStamped() if self.p['cmd_stamped'] else Twist()
+        for _ in range(3):
+            self.pub.publish(msg)
+
+
+def main():
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    node = DisturbanceInjector()
+    try:
+        # short spin_once loop instead of spin(): on Humble, spin() does not return on SIGINT,
+        # so launch had to kill the node with SIGTERM at the end of every run
+        while rclpy.ok():
+            rclpy.spin_once(node, timeout_sec=0.1)
+    except KeyboardInterrupt:
+        node.stop()                     # leave the robot with a zero command
+    except ExternalShutdownException:
+        pass
+    except RuntimeError:
+        if rclpy.ok():          # a real error while running
+            raise
+        # otherwise: launch stopped us in the middle of reading a message, which is harmless
+    node.destroy_node()
+    rclpy.try_shutdown()

@@ -1,0 +1,52 @@
+# Parameters of the FxT-ASMC controller node (gains tuned with offline/burger_sim.py)
+fxt_controller:
+  ros__parameters:
+    use_sim_time: true
+
+    # reference trajectory
+    trajectory: circle        # circle | eight
+    size: 1.0                 # circle radius / figure-eight half-width [m]
+    v_ref: 0.15               # reference speed [m/s]
+    duration: 40.0            # length of the run [s]
+    start_delay: 1.0          # wait before tracking starts [s]
+
+    # robot's starting pose relative to the reference start (must not be zero)
+    start_x: -0.3
+    start_y: 0.1
+    start_yaw: 0.0
+
+    # outer loop: kinematic controller (Eq. 36)        paper: 10, 10, 7
+    kx: 1.0
+    ky: 50.0
+    kphi: 10.0
+
+    # inner loop: FxT-ASMC (Eq. 11-16)                  paper value in comment
+    lam1: 5.0                 # 60
+    lam2: 5.0                 # 60
+    beta: 1.5
+    delta: 0.3
+    a: 1.7                    # Table 1 says 0.7 (swapped, see docs/design.md)
+    b: 0.7                    # Table 1 says 1.7
+    Ka: 1.0                   # 40
+    Kb: 0.5                   # 40
+    eps: 0.05
+    xi: 2.1
+    eta: 1.1
+    k_adapt0: 100.0
+    k_adapt1: 100.0
+
+    # S5 baseline: classical C-ASMC (Eq. 33-35), used with inner_controller: casmc
+    inner_controller: fxt     # fxt | casmc
+    casmc_lam: 10.0           # paper 60   (retuned like FxT-ASMC, offline/casmc_compare.py)
+    casmc_beta: 0.5           # paper 20
+    casmc_alpha1: 0.01
+    casmc_alpha2: 1.0
+
+    # Burger speed loop (step test) and limits
+    tau_v: 0.13
+    tau_w: 0.05
+    v_max: 0.22
+    w_max: 2.84
+    wheel_max: 0.22           # max wheel speed [m/s]: |v| + w*sep/2 is kept below this
+    wheel_separation: 0.160   # [m]
+    cmd_stamped: true         # /cmd_vel is TwistStamped on this TB3/Jazzy setup
