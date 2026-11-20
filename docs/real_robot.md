@@ -61,7 +61,7 @@ Small arena (`ARENA=small`): circle of radius 0.35 m (its centre 35 cm to the le
 | R4 | `bash experiments/real.sh R4` | wrong τ (×3, ÷3) with disturbance |
 | R5 | `bash experiments/real.sh R5` | FxT-ASMC vs C-ASMC, circle and figure-eight |
 
-Each run is one complete lap of the reference; the robot stops by itself at the end point. Environment variables read by the script: `TAU_V`, `TAU_W`, `CMD_STAMPED`, `ARENA` (`small` or `large`), `SIZE` (large arena only). Results go to `results/R*/`, with the same figures and `comparison.txt` as in simulation.
+Each run is one complete lap of the reference; the robot stops by itself at the end point. Environment variables read by the script: `TAU_V`, `TAU_W`, `V_REF` (reference speed; 0.10 m/s on the small arena keeps the wheels below their 0.22 m/s limit, see `design.md` section 5), `CMD_STAMPED`, `ARENA` (`small` or `large`), `SIZE` (large arena only). Results go to `results/R*/`, with the same figures and `comparison.txt` as in simulation.
 
 ## 5. Safety
 

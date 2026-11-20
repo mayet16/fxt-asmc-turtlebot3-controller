@@ -11,6 +11,9 @@
 #
 # Settings from the environment (export them before running):
 #   TAU_V, TAU_W   tau identified in R0 (default: Gazebo values from config/fxt_params.yaml)
+#   V_REF          reference speed [m/s] (default 0.15 from config/fxt_params.yaml). Each wheel is limited
+#                  to 0.22 m/s and |v| + 0.08|w| must stay below it, so on the small circle (0.35 m) 0.15
+#                  leaves little room for corrections: use 0.10 there
 #   CMD_STAMPED    false if `ros2 topic info /cmd_vel` says geometry_msgs/msg/Twist (default true)
 #   ARENA          small = the lab's 4 x 5 ft (1.22 x 1.52 m) arena: circle 0.35 m, eight 0.5 m, start marks
 #                  closer to O (results/arena/arena_plan_small.png). Default: large (2.5 x 3.1 m)
@@ -26,6 +29,7 @@ ARENA=${ARENA:-large}
 EXTRA=()
 [[ -n $TAU_V ]] && EXTRA+=("tau_v:=$TAU_V")
 [[ -n $TAU_W ]] && EXTRA+=("tau_w:=$TAU_W")
+[[ -n $V_REF ]] && EXTRA+=("v_ref:=$V_REF")
 
 declare -A START=(
   [A]="start_x:=-0.3 start_y:=0.1 start_yaw:=0.0"
