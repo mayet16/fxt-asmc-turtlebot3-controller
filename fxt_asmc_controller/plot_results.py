@@ -13,10 +13,21 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 
+W_GLITCH = 2 * 2.84   # |ω| above twice the Burger's limit: odometry glitch
+
+
 def load(path):
     with open(path) as f:
         rows = list(csv.DictReader(f))
     return {k: np.array([float(r[k]) for r in rows]) for k in rows[0]}
+
+
+def drop_glitches(d, key):
+    """d[key] with odometry-glitch samples as NaN (gaps in plots). Logs written before the
+    controller filtered them (until 2026-11-20) contain one ω ≈ -125 rad/s sample per lap."""
+    if key in ('w', 'ew') and 'w' in d:
+        return np.where(np.abs(d['w']) > W_GLITCH, np.nan, d[key])
+    return d[key]
 
 
 def settle_time(t, ex, ey, ephi, pos_tol=0.02, ang_tol=0.05):
@@ -57,10 +68,10 @@ def plot(path):
         for ax, (key, lab) in zip(np.atleast_1d(axs), panels):
             if isinstance(key, tuple):
                 for k, style, name in zip(key, ('b-', 'g--', 'r-'), ('/cmd_vel', 'v_c (desired)', 'measured')):
-                    ax.plot(t, d[k], style, lw=.9, label=name)
+                    ax.plot(t, drop_glitches(d, k), style, lw=.9, label=name)
                 ax.legend(fontsize=7, loc='upper right')
             else:
-                ax.plot(t, d[key], 'b', lw=.9)
+                ax.plot(t, drop_glitches(d, key), 'b', lw=.9)
             ax.set_ylabel(lab); ax.grid(alpha=.3)
         np.atleast_1d(axs)[0].set_title(title); np.atleast_1d(axs)[-1].set_xlabel('t [s]')
         fig.tight_layout(); fig.savefig(os.path.join(out, fname), dpi=120); plt.close(fig)

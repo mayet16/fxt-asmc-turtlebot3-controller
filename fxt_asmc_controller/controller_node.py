@@ -4,17 +4,20 @@
 
 The robot's pose at start-up is taken as its starting pose q0 = (start_x, start_y, start_yaw)
 relative to the reference start, so runs can be repeated without restarting Gazebo.
-The reference is one complete lap (`laps`), from rest to rest. When it has ended, the run
+The reference is one complete lap, from rest to rest. When it has ended, the run
 stops as soon as the robot is at the end point (within stop_pos_tol and stop_heading_tol),
-or settle_time seconds after the end at the latest (duration > 0 overrides the run length).
+or settle_time seconds after the end at the latest.
 The robot is then stopped, and the log and figures are written to results/<run_name>/.
 
 inner_loop:=false sends v_c straight to /cmd_vel (kinematic controller only), as a
-baseline for showing what the FxT-ASMC inner loop adds. inner_controller:=casmc swaps
-the inner loop for the paper's classical C-ASMC (Eq. 33-35), the baseline of S5. The node publishes its tracking
+baseline for showing what the FxT-ASMC inner loop adds. The node publishes its tracking
 time on /fxt/tracking_time and the end time of the reference on /fxt/reference_end, so
 that the disturbance node can switch disturbances on and off at the right moments. It listens to /fxt/disturbance for logging only; the controller never
-uses it.
+uses it. The disturbance windows (/fxt/disturbance_windows) are written to summary.txt for compare_runs.
+
+A measured speed far beyond what the Burger can do (more than twice v_max or w_max) is an
+odometry glitch: the real robot reports ω ≈ -125 rad/s for one sample about once per lap. Such a
+sample is replaced by the previous measurement, so it reaches neither the inner loop nor the log.
 
     ros2 launch fxt_asmc_controller track.launch.py
 """
@@ -27,14 +30,14 @@ import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseStamped, Twist, TwistStamped
 from nav_msgs.msg import Odometry, Path
-from std_msgs.msg import Float64
+from std_msgs.msg import Float64, Float64MultiArray
 from geometry_msgs.msg import Vector3
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.signals import SignalHandlerOptions
 
-from fxt_asmc_controller.core import (CASMC, CASMCParams, FxTASMC, FxTASMCParams, KinematicGains,
-                                      kinematic_control, limit_cmd, posture_error)
+from fxt_asmc_controller.core import (FxTASMC, FxTASMCParams, KinematicGains, kinematic_control,
+                                      limit_cmd, posture_error)
 from fxt_asmc_controller.trajectories import compose, inverse, make_trajectory
 
 RESULTS = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'results')
@@ -53,44 +56,37 @@ class FxTController(Node):
         P = {  # name: default
             'trajectory': 'circle', 'size': 1.0, 'v_ref': 0.15,
             'start_x': -0.3, 'start_y': 0.1, 'start_yaw': 0.0,
-            'laps': 1.0, 'ramp_time': 2.0, 'settle_time': 2.0, 'stop_pos_tol': 0.02,
-            'stop_heading_tol': 0.05, 'duration': 0.0, 'start_delay': 1.0, 'run_name': '',
+            'ramp_time': 2.0, 'settle_time': 2.0, 'stop_pos_tol': 0.02,
+            'stop_heading_tol': 0.05, 'start_delay': 1.0, 'run_name': '',
             'kx': 1.0, 'ky': 50.0, 'kphi': 10.0,
             'lam1': 5.0, 'lam2': 5.0, 'beta': 1.5, 'delta': 0.3, 'a': 1.7, 'b': 0.7,
             'Ka': 1.0, 'Kb': 0.5, 'eps': 0.05, 'xi': 2.1, 'eta': 1.1,
             'k_adapt0': 100.0, 'k_adapt1': 100.0,
             'tau_v': 0.13, 'tau_w': 0.05, 'v_max': 0.22, 'w_max': 2.84,
             'wheel_max': 0.22, 'wheel_separation': 0.160,
-            'cmd_stamped': True, 'inner_loop': True, 'inner_controller': 'fxt',
-            'casmc_lam': 10.0, 'casmc_beta': 0.5, 'casmc_alpha1': 0.01, 'casmc_alpha2': 1.0,
+            'cmd_stamped': True, 'inner_loop': True,
             'max_range': 0.0, 'odom_timeout': 0.5,   # real-robot safety (max_range 0 = off)
         }
         for name, default in P.items():
             self.declare_parameter(name, default)
         g = lambda n: self.get_parameter(n).value  # noqa: E731
 
-        self.traj = make_trajectory(g('trajectory'), g('size'), g('v_ref'), g('laps'), g('ramp_time'))
+        self.traj = make_trajectory(g('trajectory'), g('size'), g('v_ref'), g('ramp_time'))
         self.ref_end = self.traj.end_time
         self.q0 = np.array([g('start_x'), g('start_y'), g('start_yaw')])
         self.delay = g('start_delay')
-        self.duration = g('duration') if g('duration') > 0 else self.ref_end + g('settle_time')
+        self.duration = self.ref_end + g('settle_time')
         self.stop_tol = (g('stop_pos_tol'), g('stop_heading_tol'))
         self.end_reason = None
         self.kin = KinematicGains(g('kx'), g('ky'), g('kphi'))
         two = lambda n: (g(n), g(n))  # noqa: E731
-        self.inner_name = g('inner_controller').lower()
-        if self.inner_name == 'casmc':
-            self.ctl = CASMC(CASMCParams(lam=two('casmc_lam'), beta=two('casmc_beta'),
-                                         alpha1=g('casmc_alpha1'), alpha2=g('casmc_alpha2')))
-        elif self.inner_name == 'fxt':
-            self.ctl = FxTASMC(FxTASMCParams(
-                lam1=two('lam1'), lam2=two('lam2'), beta=g('beta'), delta=g('delta'), a=g('a'), b=g('b'),
-                Ka=two('Ka'), Kb=two('Kb'), eps=two('eps'), xi=two('xi'), eta=two('eta'),
-                k_adapt0=g('k_adapt0'), k_adapt1=g('k_adapt1')))
-        else:
-            raise ValueError(f"inner_controller must be 'fxt' or 'casmc', not {self.inner_name!r}")
+        self.ctl = FxTASMC(FxTASMCParams(
+            lam1=two('lam1'), lam2=two('lam2'), beta=g('beta'), delta=g('delta'), a=g('a'), b=g('b'),
+            Ka=two('Ka'), Kb=two('Kb'), eps=two('eps'), xi=two('xi'), eta=two('eta'),
+            k_adapt0=g('k_adapt0'), k_adapt1=g('k_adapt1')))
         self.tau = np.array([g('tau_v'), g('tau_w')])
         self.vmax, self.wmax = g('v_max'), g('w_max')
+        self.meas_max = 2.0 * np.array([self.vmax, self.wmax])   # beyond this, a measurement is a glitch
         self.wheel_max, self.half_track = g('wheel_max'), g('wheel_separation') / 2.0
         self.stamped = g('cmd_stamped')
         self.inner_loop = g('inner_loop')
@@ -111,12 +107,16 @@ class FxTController(Node):
         self.end_pub.publish(Float64(data=float(self.ref_end)))
         self.create_subscription(Odometry, 'odom', self.on_odom, 20)
         self.create_subscription(Vector3, 'fxt/disturbance', self.on_disturbance, 10)
+        self.create_subscription(Float64MultiArray, 'fxt/disturbance_windows', self.on_disturbance_windows, latched)
         self.dist = (0.0, 0.0)
+        self.dist_windows = None
 
         self.T = None            # transform reference frame F -> odom
         self.t0 = None
         self.last_stamp = None
         self.vc_prev = None
+        self.v_meas_prev = np.zeros(2)
+        self.odom_glitches = 0
         self.rows = []
         self.actual = Path()
         self.actual.header.frame_id = 'odom'
@@ -128,10 +128,8 @@ class FxTController(Node):
         self.create_timer(0.1, self.watchdog)
         if not self.inner_loop:
             self.get_logger().warn('inner_loop=false: kinematic controller only (baseline run)')
-        elif self.inner_name == 'casmc':
-            self.get_logger().warn('inner_controller=casmc: classical C-ASMC inner loop (baseline run)')
         self.get_logger().info(f"waiting for /odom ... ({g('trajectory')}, v_ref={g('v_ref')} m/s, "
-                               f"start offset {tuple(self.q0)}, reference {g('laps'):g} lap(s) "
+                               f"start offset {tuple(self.q0)}, one lap "
                                f"ending at {self.ref_end:.1f} s, run at most {self.duration:.1f} s)")
 
     # ------------------------------------------------------------------
@@ -142,6 +140,10 @@ class FxTController(Node):
         p = msg.pose.pose
         q = np.array([p.position.x, p.position.y, yaw_from_quat(p.orientation)])
         v_meas = np.array([msg.twist.twist.linear.x, msg.twist.twist.angular.z])
+        if np.any(np.abs(v_meas) > self.meas_max):
+            self.odom_glitches += 1
+            v_meas = self.v_meas_prev
+        self.v_meas_prev = v_meas
         self.last_odom_wall = time.monotonic()
         if self.stalled:
             self.stalled = False
@@ -217,6 +219,9 @@ class FxTController(Node):
 
     def on_disturbance(self, msg):
         self.dist = (msg.x, msg.z)
+
+    def on_disturbance_windows(self, msg):
+        self.dist_windows = tuple(msg.data)
 
     def watchdog(self):
         """Stop the robot if odometry stops arriving during a run (Wi-Fi drop on the real robot)."""
@@ -295,9 +300,13 @@ class FxTController(Node):
         last = self.rows[-1]
         ex, ey, ephi = last[7], last[8], last[9]
         reason = self.end_reason or 'stopped by the user (Ctrl+C)'
-        return (f"reference: {self.traj.tau_end / self.traj.base.lap_time:g} lap(s), ends at {self.ref_end:.1f} s\n"
+        text = (f"reference: one lap, ends at {self.ref_end:.1f} s\n"
                 f"run ended at {last[0]:.1f} s: {reason}\n"
-                f"final error to the end point: {1000 * math.hypot(ex, ey):.1f} mm, {ephi:+.3f} rad\n")
+                f"final error to the end point: {1000 * math.hypot(ex, ey):.1f} mm, {ephi:+.3f} rad\n"
+                f"odometry glitches replaced: {self.odom_glitches}\n")
+        if self.dist_windows is not None:
+            text += "disturbance windows: v {:.2f}-{:.2f} s, w {:.2f}-{:.2f} s\n".format(*self.dist_windows)
+        return text
 
 
 def main():

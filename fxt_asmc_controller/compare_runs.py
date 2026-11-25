@@ -6,6 +6,7 @@
 Runs are folder names under results/ (or paths). Figures and comparison.txt go to results/OUT_NAME/.
 """
 import os
+import re
 import sys
 
 import matplotlib
@@ -13,7 +14,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-from fxt_asmc_controller.plot_results import load  # noqa: E402
+from fxt_asmc_controller.plot_results import drop_glitches, load  # noqa: E402
 
 RESULTS = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'results')
 COLORS = ['b', 'r', 'g', 'm', 'k', 'c', 'tab:orange', 'tab:brown']
@@ -33,6 +34,51 @@ def window_stats(d, t0, t1):
     return 1000 * np.sqrt(np.mean(pos ** 2)), 1000 * pos.max(), np.sqrt(np.mean(d['ephi'][m] ** 2))
 
 
+def disturbance_windows(path, d):
+    """Disturbance windows of a run, [(channel, t_on, t_off)]; empty without disturbance.
+
+    The logged d cannot be used for this: it is the disturbance actually applied after the wheel
+    limit, so in limited steps it is non-zero outside the windows."""
+    if 'd_v' not in d or max(np.abs(d['d_v']).max(), np.abs(d['d_w']).max()) < 1e-6:
+        return []
+    try:
+        with open(os.path.join(path, 'summary.txt')) as f:
+            text = f.read()
+    except OSError:
+        text = ''
+    m = re.search(r'disturbance windows: v ([\d.]+)-([\d.]+) s, w ([\d.]+)-([\d.]+) s', text)
+    if m:
+        a = [float(x) for x in m.groups()]
+        return [('v', a[0], a[1]), ('ω', a[2], a[3])]
+    m = re.search(r'ends at ([\d.]+) s', text)
+    if m:   # one-lap runs before the windows were logged (until 2026-11-20): 35 % / 60 % of the lap to its end
+        T = float(m.group(1))
+        return [('v', 0.35 * T, T), ('ω', 0.6 * T, T)]
+    # oldest runs (fixed switch-on times, open-ended reference): first non-zero logged value to the end
+    return [(name, float(d['t'][np.argmax(np.abs(d[k]) > 1e-6)]), float(d['t'][-1]))
+            for k, name in (('d_v', 'v'), ('d_w', 'ω')) if np.abs(d[k]).max() > 1e-6]
+
+
+def response(d, t_on, t_off, tol=0.01):
+    """How far a disturbance pushed the robot off the path, and when it was back.
+
+    Returns (peak |e_pos| [mm], time of the peak [s], back-on-track time [s] or None): back on
+    track = |e_pos| below tol from then on until the disturbance switches off."""
+    m = (d['t'] >= t_on) & (d['t'] < t_off)
+    if not m.any():
+        return None
+    t, pos = d['t'][m], np.hypot(d['ex'][m], d['ey'][m])
+    k = int(np.argmax(pos))
+    out = np.where(pos > tol)[0]
+    if len(out) == 0:
+        back = t_on
+    elif out[-1] == len(t) - 1:
+        back = None
+    else:
+        back = float(t[out[-1] + 1])
+    return 1000 * pos[k], float(t[k]), back
+
+
 def settle(t, bad):
     idx = np.where(bad)[0]
     if len(idx) == 0:
@@ -41,7 +87,8 @@ def settle(t, bad):
 
 
 def compare(out_name, run_args):
-    runs = [(load(os.path.join(p, 'log.csv')), lab) for p, lab in map(resolve, run_args)]
+    paths, labels = zip(*map(resolve, run_args))
+    runs = [(load(os.path.join(p, 'log.csv')), lab) for p, lab in zip(paths, labels)]
     out = os.path.join(RESULTS, out_name)
     os.makedirs(out, exist_ok=True)
 
@@ -60,7 +107,7 @@ def compare(out_name, run_args):
     fig, axs = plt.subplots(len(panels), 1, figsize=(7.5, 1.6 * len(panels) + .8), sharex=True)
     for ax, (key, lab) in zip(axs, panels):
         for (d, name), c in zip(runs, COLORS):
-            ax.plot(d['t'], d[key], c, lw=.9, label=name)
+            ax.plot(d['t'], drop_glitches(d, key), c, lw=.9, label=name)
         ax.set_ylabel(lab, fontsize=8); ax.grid(alpha=.3)
     axs[0].legend(fontsize=8, loc='upper right'); axs[0].set_title('Errors and applied disturbance')
     axs[-1].set_xlabel('t [s]')
@@ -68,10 +115,12 @@ def compare(out_name, run_args):
 
     # statistics per time window, split at the disturbance switch-on times
     t_end = min(d['t'][-1] for d, _ in runs)
-    edges = [0.0]
-    for key in ('d_v', 'd_w'):
-        if key in d0 and np.abs(d0[key]).max() > 1e-6:
-            edges.append(float(d0['t'][np.argmax(np.abs(d0[key]) > 1e-6)]))
+    edges, windows = [0.0], []
+    for p, (d, _) in zip(paths, runs):     # the first run with a disturbance gives the windows
+        windows = disturbance_windows(p, d)
+        if windows:
+            edges += [x for _, a, b in windows for x in (a, b) if x < t_end]
+            break
     edges = sorted(set(edges)) + [t_end]
     lines = [f"{'window':>14s}  " + '  '.join(f'{lab[:22]:>34s}' for _, lab in runs),
              f"{'':>14s}  " + '  '.join(f"{'RMS pos | max pos [mm] | RMS φ [rad]':>34s}" for _ in runs)]
@@ -84,6 +133,18 @@ def compare(out_name, run_args):
             s = window_stats(d, a2, b)
             cells.append('n/a' if s is None else f'{s[0]:8.1f} | {s[1]:8.1f} | {s[2]:.4f}')
         lines.append(f'{a2:5.1f}–{b:5.1f} s    ' + '  '.join(f'{c:>34s}' for c in cells))
+    if windows:
+        lines += ['', 'Disturbance response: largest distance from the path while the disturbance acts, and the time',
+                  'from which the robot stays within 1 cm of the path until the disturbance switches off',
+                  f"{'run':>36s}  {'channel, window [s]':>20s}  {'peak [mm] at [s]':>17s}  {'back on track [s]':>17s}"]
+        for d, lab in runs:
+            for name, a, b in windows:
+                r = response(d, a, b)
+                if r is None:
+                    continue
+                back = 'not before off' if r[2] is None else f'{r[2]:.1f} ({r[2] - a:.1f} after on)'
+                lines.append(f'{lab[:36]:>36s}  {f"{name} {a:.1f}–{b:.1f}":>20s}  '
+                             f'{f"{r[0]:.1f} at {r[1]:.1f}":>17s}  {back:>17s}')
     lines += ['', 'Convergence times (pos: |e_pos|<2 cm and |e_φ|<0.05 rad; vel: |e_v|<0.02 m/s and |e_ω|<0.05 rad/s;',
               'searched before the first disturbance)',
               f"{'run':>36s}  {'pos [s]':>8s}  {'vel [s]':>8s}  {'max |e_pos| [m]':>16s}"]
@@ -92,7 +153,7 @@ def compare(out_name, run_args):
         m = d['t'] < t_cut
         pos = np.hypot(d['ex'], d['ey'])
         tp = settle(d['t'][m], (pos[m] > 0.02) | (np.abs(d['ephi'][m]) > 0.05))
-        tv = settle(d['t'][m], (np.abs(d['ev'][m]) > 0.02) | (np.abs(d['ew'][m]) > 0.05))
+        tv = settle(d['t'][m], (np.abs(d['ev'][m]) > 0.02) | (np.abs(drop_glitches(d, 'ew')[m]) > 0.05))
         lines.append(f'{lab[:36]:>36s}  {tp:>8s}  {tv:>8s}  {pos.max():16.3f}')
     text = '\n'.join(lines) + '\n'
     with open(os.path.join(out, 'comparison.txt'), 'w') as f:

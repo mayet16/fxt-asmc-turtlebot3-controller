@@ -35,18 +35,18 @@ No simulation may run on the same `ROS_DOMAIN_ID`.
 
 The reference exists only in the odometry frame. To put it on a known patch of floor, tape a point **O** (the reference start) with an arrow along the reference's initial heading, and before each run place the robot at its start mark relative to O. The robot centre is the middle of the wheel axle.
 
-`python3 offline/arena_plan.py` (large arena) and `python3 offline/arena_plan.py small` (1.22 × 1.52 m arena, `export ARENA=small`) draw the layout, the start marks and the box to keep clear, and list points along each path for taping it on the floor.
-
 Small arena (`ARENA=small`): circle of radius 0.35 m (its centre 35 cm to the left of O), figure-eight of size 0.5 m. Start marks:
 
 | Mark | Position from O | Heading |
 |---|---|---|
 | A | 15 cm behind, 5 cm left | along the arrow |
-| C | 15 cm ahead, 15 cm right | along the arrow |
-| D | level with O, 20 cm left | 45° to the left |
-| E | 15 cm behind, 15 cm left | along the arrow |
+| B | 15 cm behind, 15 cm left | along the arrow |
+| C | level with O, 20 cm left | 45° to the left |
+| D | 15 cm ahead, 15 cm right | along the arrow |
 
 ![Small arena layout](figures/arena_plan_small.png)
+
+The layout for a large room (circle 1 m, figure-eight 2 × 1 m, `ARENA=large`) is in `figures/arena_plan_large.png`.
 
 ## 4. Experiments
 
@@ -59,7 +59,6 @@ Small arena (`ARENA=small`): circle of radius 0.35 m (its centre 35 cm to the le
 | R2 | `bash experiments/real.sh R2` | circle with disturbance: FxT-ASMC vs kinematic only |
 | R3 | `bash experiments/real.sh R3` | figure-eight: clean, then disturbed FxT-ASMC and kinematic only |
 | R4 | `bash experiments/real.sh R4` | wrong τ (×3, ÷3) with disturbance |
-| R5 | `bash experiments/real.sh R5` | FxT-ASMC vs C-ASMC, circle and figure-eight |
 
 Each run is one complete lap of the reference; the robot stops by itself at the end point. Environment variables read by the script: `TAU_V`, `TAU_W`, `V_REF` (reference speed; 0.10 m/s on the small arena keeps the wheels below their 0.22 m/s limit, see `design.md` section 5), `CMD_STAMPED`, `ARENA` (`small` or `large`), `SIZE` (large arena only). Results go to `results/R*/`, with the same figures and `comparison.txt` as in simulation.
 

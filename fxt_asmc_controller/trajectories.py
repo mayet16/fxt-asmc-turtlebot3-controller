@@ -3,7 +3,7 @@
 Every trajectory is defined in its own frame F and starts at the origin of F.
 reference(t) returns (q_d, v_d, w_d) with q_d = [x_d, y_d, phi_d] in F.
 Circle and FigureEight are periodic (lap_time); make_trajectory() wraps them in
-FiniteTrajectory, which runs a whole number of laps from rest to rest.
+FiniteTrajectory, which runs one complete lap from rest to rest.
 """
 import math
 
@@ -47,19 +47,19 @@ class FigureEight:
 
 
 class FiniteTrajectory:
-    """A whole number of laps of a periodic path, from rest to rest.
+    """One complete lap of a periodic path, from rest to rest.
 
     The path is followed in a warped time tau(t) with d(tau)/dt = g(t): g rises smoothly
     (half cosine) from 0 to 1 over ramp_time, stays at 1, and falls back to 0 over the
     last ramp_time. The path itself is unchanged; only the speed along it is scaled,
     v_d = g·v_nominal and w_d = g·w_nominal. Each ramp loses ramp_time/2 of path time,
-    so the reference ends at end_time = laps·lap_time + ramp_time, exactly at its start
+    so the reference ends at end_time = lap_time + ramp_time, exactly at its start
     point (closed path), and stays there with v_d = w_d = 0.
     """
 
-    def __init__(self, base, laps=1.0, ramp_time=2.0):
+    def __init__(self, base, ramp_time=2.0):
         self.base = base
-        self.tau_end = laps * base.lap_time
+        self.tau_end = base.lap_time
         self.ramp = max(0.0, min(ramp_time, self.tau_end))
         self.end_time = self.tau_end + self.ramp
 
@@ -86,14 +86,14 @@ class FiniteTrajectory:
         return q, g * v, g * w
 
 
-def make_trajectory(name, size, v_ref, laps=1.0, ramp_time=2.0):
+def make_trajectory(name, size, v_ref, ramp_time=2.0):
     if name == 'circle':
         base = Circle(size, v_ref)
     elif name in ('eight', 'figure_eight'):
         base = FigureEight(size, v_ref)
     else:
         raise ValueError(f'unknown trajectory {name!r} (use circle or eight)')
-    return FiniteTrajectory(base, laps, ramp_time)
+    return FiniteTrajectory(base, ramp_time)
 
 
 # --- SE(2) poses [x, y, phi] --------------------------------------------------------------

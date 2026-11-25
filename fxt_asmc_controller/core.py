@@ -1,7 +1,6 @@
 """Core of the FxT-ASMC trajectory-tracking controller (Moudoud & Aissaoui, 2024).
 
-Pure Python/numpy, with no ROS dependency, so the same code drives the offline
-paper reproduction and the ROS 2 node.
+Pure Python/numpy, with no ROS dependency; the ROS 2 node calls it.
 
 Equation numbers refer to the paper.
 """
@@ -171,59 +170,3 @@ class FxTASMC:
         """Anti-windup: undo the last step's integration (call when u was limited)."""
         self.Theta, self.gam0, self.gam1 = self._saved
 
-
-# ---------------------------------------------------------------------------
-# Baseline: classical adaptive sliding mode controller, C-ASMC (Eq. 33-35)
-# ---------------------------------------------------------------------------
-@dataclass
-class CASMCParams:
-    lam: tuple = (60.0, 60.0)     # lambda = diag(...), PI sliding surface (Eq. 33)
-    beta: tuple = (20.0, 20.0)    # beta = diag(...), linear reaching term (Eq. 35)
-    alpha1: float = 0.01          # adaptive law (Eq. 34)
-    alpha2: float = 1.0
-
-
-class CASMC:
-    """Velocity-tracking C-ASMC, same interface as FxTASMC.
-
-    sigma = e + lam * int(e) dt                              (Eq. 33)
-    alpha1 dGamma/dt + alpha2 Gamma = |sigma|                (Eq. 34)
-    u = g0^-1 [v_c_dot + lam e - f0 + beta sigma + Gamma sgn(sigma)]   (Eq. 35)
-    """
-
-    def __init__(self, p: CASMCParams):
-        self.p = p
-        self.lam = np.array(p.lam, float)
-        self.beta = np.array(p.beta, float)
-        self.reset()
-
-    def reset(self):
-        self.I = None                     # int(e) dt, initialised so that sigma(0) = 0
-        self.Gamma = np.zeros(2)
-        self.last = {}
-
-    def step(self, v_c, v_c_dot, v, f0, g0, dt):
-        p = self.p
-        e = v_c - v
-        if self.I is None:
-            self.I = -e / self.lam
-        sigma = e + self.lam * self.I
-        Gamma = self.Gamma.copy()
-
-        g_inv = np.linalg.inv(g0)
-        u_eq = g_inv @ (v_c_dot + self.lam * e - f0)
-        u_sw = g_inv @ (self.beta * sigma + Gamma * np.sign(sigma))
-
-        # Eq. 34 is a first-order filter of |sigma| (time constant alpha1/alpha2):
-        # exact discrete update, as for Eq. 16
-        self._saved = (self.I.copy(), self.Gamma.copy())
-        self.I = self.I + dt * e
-        a = 1.0 - math.exp(-p.alpha2 / p.alpha1 * dt)
-        self.Gamma = self.Gamma + a * (np.abs(sigma) / p.alpha2 - self.Gamma)
-
-        self.last = dict(e=e, sigma=sigma, Gamma=Gamma, u_eq=u_eq, u_sw=u_sw)
-        return u_eq + u_sw
-
-    def hold(self):
-        """Anti-windup: undo the last step's integration (call when u was limited)."""
-        self.I, self.Gamma = self._saved

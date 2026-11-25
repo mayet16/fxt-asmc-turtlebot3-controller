@@ -1,4 +1,4 @@
-# Parameters of the FxT-ASMC controller node (gains tuned with offline/burger_sim.py)
+# Parameters of the FxT-ASMC controller node (gains retuned for the Burger)
 fxt_controller:
   ros__parameters:
     use_sim_time: true
@@ -7,12 +7,10 @@ fxt_controller:
     trajectory: circle        # circle | eight
     size: 1.0                 # circle radius / figure-eight half-width [m]
     v_ref: 0.15               # reference speed [m/s]
-    laps: 1.0                 # the reference is this many complete laps, from rest to rest
     ramp_time: 2.0            # smooth speed-up at the start and slow-down at the end [s]
     settle_time: 2.0          # after the reference ends: stop as soon as the robot is at the end
     stop_pos_tol: 0.02        #   point (within these tolerances [m], [rad]), at the latest
     stop_heading_tol: 0.05    #   settle_time seconds after the end
-    duration: 0.0             # 0 = automatic (end of the reference + settle_time); > 0 overrides [s]
     start_delay: 1.0          # wait before tracking starts [s]
 
     # robot's starting pose relative to the reference start (must not be zero)
@@ -39,13 +37,6 @@ fxt_controller:
     eta: 1.1
     k_adapt0: 100.0
     k_adapt1: 100.0
-
-    # S5 baseline: classical C-ASMC (Eq. 33-35), used with inner_controller: casmc
-    inner_controller: fxt     # fxt | casmc
-    casmc_lam: 10.0           # paper 60   (retuned like FxT-ASMC, offline/casmc_compare.py)
-    casmc_beta: 0.5           # paper 20
-    casmc_alpha1: 0.01
-    casmc_alpha2: 1.0
 
     # Burger speed loop (step test) and limits
     tau_v: 0.13

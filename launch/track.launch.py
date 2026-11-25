@@ -1,20 +1,19 @@
 """Run one trajectory-tracking experiment (Gazebo must already be running).
 
     ros2 launch fxt_asmc_controller track.launch.py
-    ros2 launch fxt_asmc_controller track.launch.py start_x:=0.3 start_y:=-0.4 run_name:=S1_start3
+    ros2 launch fxt_asmc_controller track.launch.py start_x:=0.3 start_y:=-0.4 run_name:=S1_d
     ros2 launch fxt_asmc_controller track.launch.py trajectory:=eight
     ros2 launch fxt_asmc_controller track.launch.py disturbance:=true run_name:=S2_fxt
     ros2 launch fxt_asmc_controller track.launch.py disturbance:=true inner_loop:=false run_name:=S2_kin
     ros2 launch fxt_asmc_controller track.launch.py tau_v:=0.4 tau_w:=0.2 run_name:=S4_wrong_tau
-    ros2 launch fxt_asmc_controller track.launch.py disturbance:=true inner_controller:=casmc run_name:=S5_casmc
 
 Real robot: add sim:=false (wall clock instead of Gazebo's /clock) and a safety radius, e.g.
     ros2 launch fxt_asmc_controller track.launch.py sim:=false max_range:=2.5 run_name:=R1_a
 and cmd_stamped:=false if the robot's /cmd_vel is geometry_msgs/Twist.
 
 Any argument left out uses the value in config/fxt_params.yaml (controller) or the
-defaults of disturbance_node.py (v_step, v_noise, v_on / v_on_frac, w_step, w_noise, w_on / w_on_frac).
-Each run is one complete lap of the reference (laps:=2 for two); the launch ends when the
+defaults of disturbance_node.py (v_step, v_noise, v_on_frac, v_off_frac, and the same for w).
+Each run is one complete lap of the reference; the launch ends when the
 controller has stopped the robot at the end point.
 """
 import os
@@ -26,11 +25,10 @@ from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch_ros.actions import Node
 
-CTRL_ARGS = ['trajectory', 'size', 'v_ref', 'laps', 'duration', 'start_x', 'start_y', 'start_yaw', 'run_name',
-             'inner_loop', 'tau_v', 'tau_w', 'inner_controller', 'casmc_lam', 'casmc_beta',
-             'max_range', 'cmd_stamped']
-DIST_ARGS = ['v_step', 'v_noise', 'v_on', 'v_on_frac', 'w_step', 'w_noise', 'w_on', 'w_on_frac']
-STRINGS = {'trajectory', 'run_name', 'inner_controller'}
+CTRL_ARGS = ['trajectory', 'size', 'v_ref', 'start_x', 'start_y', 'start_yaw', 'run_name',
+             'inner_loop', 'tau_v', 'tau_w', 'max_range', 'cmd_stamped']
+DIST_ARGS = ['v_step', 'v_noise', 'v_on_frac', 'v_off_frac', 'w_step', 'w_noise', 'w_on_frac', 'w_off_frac']
+STRINGS = {'trajectory', 'run_name'}
 BOOLS = {'inner_loop', 'cmd_stamped'}
 
 

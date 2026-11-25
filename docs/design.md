@@ -72,7 +72,7 @@ dv/dt = (u − v)/τ + D        f0 = −v/τ,   g0 = diag(1/τ)
 | 5 | Θ(0) not given | Θ(0) = −e(0), so σ(0) = 0 |
 | 6 | dv_c/dt needed in Eq. 13 | finite difference of v_c over one control step |
 | 7 | Eq. 16 integrated with explicit Euler diverges for k·dt > 2 (k = 100 at 30 Hz) | exact discrete update of the first-order filter |
-| 8 | Paper gains (λ = 60, Ka = Kb = 40, κ = 10/10/7) were designed for a voltage-driven prototype; on the 30 Hz velocity-commanded Burger they saturate and chatter | retuned offline (`offline/burger_sim.py`): κ = (1, 50, 10), λ = 5, Ka = 1, Kb = 0.5 |
+| 8 | Paper gains (λ = 60, Ka = Kb = 40, κ = 10/10/7) were designed for a voltage-driven prototype; on the 30 Hz velocity-commanded Burger they saturate and chatter | retuned for the Burger: κ = (1, 50, 10), λ = 5, Ka = 1, Kb = 0.5 |
 
 ## 5. Command limits and anti-windup
 
@@ -84,9 +84,10 @@ dv/dt = (u − v)/τ + D        f0 = −v/τ,   g0 = diag(1/τ)
 
 Gazebo silently clips infeasible commands, but the real robot rejects the wheel goal that is out of range, so (for example) v = 0.22 m/s with ω = 2.84 rad/s leaves the outer wheel stopped. Every command (v_c, the inner-loop output u, and the command after the disturbance is added) therefore goes through `core.limit_cmd`. It clips v and ω to their own limits, then scales both down together if a wheel would exceed `wheel_max`. Scaling both keeps the curvature ω/v, and with it the direction the robot steers in.
 
-**Anti-windup.** When the command had to be limited, the integrators of the inner loop (Θ and the adaptive gains, or ∫e and Γ̂ for C-ASMC) are not updated in that step (conditional integration). Without this, σ grows without bound while the robot cannot follow, and the controller is stuck at the limit for a long time after the cause has gone.
+**Anti-windup.** When the command had to be limited, the integrators of the inner loop (Θ and the adaptive gains) are not updated in that step (conditional integration). Without this, σ grows without bound while the robot cannot follow, and the controller is stuck at the limit for a long time after the cause has gone.
 
-## 6. Baseline controllers used for comparison
+**Odometry glitches.** About once per lap the real Burger's `/odom` reports ω ≈ −125 rad/s for one sample (≈ −2π/0.05 s, a heading jump of one full turn differentiated over one odometry period); the pose itself is not affected. A measured speed above twice the robot's limits (|v| > 0.44 m/s or |ω| > 5.68 rad/s) is therefore treated as a glitch and replaced by the previous measurement, so it reaches neither the inner loop nor the log. `summary.txt` counts the replaced samples.
 
-- **Kinematic controller only** (`inner_loop:=false`): v_c is sent directly to `/cmd_vel`. It shows what the inner loop adds.
-- **C-ASMC** (`inner_controller:=casmc`): the classical adaptive sliding mode controller the paper compares against (Eq. 33–35), with a PI sliding surface σ = e + λ∫e, adaptive gain α1·dΓ̂/dt + α2·Γ̂ = |σ|, and u = g0⁻¹[dv_c/dt + λe − f0 + βσ + Γ̂·sgn(σ)]. It was retuned with the same procedure as FxT-ASMC (λ = 10, β = 0.5; `offline/casmc_compare.py`).
+## 6. Baseline used for comparison
+
+**Kinematic controller only** (`inner_loop:=false`): v_c is sent directly to `/cmd_vel`. It shows what the inner loop adds.

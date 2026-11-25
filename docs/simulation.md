@@ -35,28 +35,25 @@ Any argument left out takes its value from `config/fxt_params.yaml`.
 |---|---|
 | `trajectory` | `circle` or `eight` |
 | `size` | circle radius / figure-eight half-width [m] |
-| `laps` | number of complete laps of the reference (default 1) |
-| `duration` | run length override [s]; 0 (default) = automatic: end of the reference + `settle_time` |
 | `start_x`, `start_y`, `start_yaw` | robot start pose relative to the reference start |
 | `disturbance:=true` | insert the disturbance injector between the controller and the robot |
 | `inner_loop:=false` | kinematic controller only (baseline) |
-| `inner_controller:=casmc` | C-ASMC instead of FxT-ASMC (baseline) |
 | `tau_v`, `tau_w` | speed-loop time constants used by the controller's model |
 | `v_step`, `v_noise`, `w_step`, `w_noise` | disturbance size |
-| `v_on_frac`, `w_on_frac` (or `v_on`, `w_on` in seconds) | disturbance switch-on time, as a fraction of the lap (default 0.35 and 0.6) |
+| `v_on_frac`, `v_off_frac`, `w_on_frac`, `w_off_frac` | disturbance windows, as fractions of the lap (default v 0.30–0.45, ω 0.50–0.75) |
 | `sim:=false`, `max_range`, `cmd_stamped` | real-robot options (see `real_robot.md`) |
 
 Examples:
 
 ```bash
-ros2 launch fxt_asmc_controller track.launch.py start_x:=0.3 start_y:=-0.4 run_name:=start_c
+ros2 launch fxt_asmc_controller track.launch.py start_x:=0.3 start_y:=-0.4 run_name:=start_d
 ros2 launch fxt_asmc_controller track.launch.py trajectory:=eight run_name:=eight
 ros2 launch fxt_asmc_controller track.launch.py disturbance:=true run_name:=dist_fxt
 ros2 launch fxt_asmc_controller track.launch.py disturbance:=true inner_loop:=false run_name:=dist_kin
 ros2 run fxt_asmc_controller compare_runs dist_compare dist_fxt:FxT-ASMC dist_kin:"kinematic only"
 ```
 
-`compare_runs` overlays several runs and writes `comparison.txt` with the RMS and maximum errors per time window and the convergence times.
+`compare_runs` overlays several runs and writes `comparison.txt` with the RMS and maximum errors per time window and the convergence times. The windows are split at the disturbance switch-on and switch-off times, which the controller writes to `summary.txt` (2 s after each switch are skipped as transient); a second table gives the disturbance response (see section 3).
 
 ## 3. The disturbance
 
@@ -64,18 +61,18 @@ ros2 run fxt_asmc_controller compare_runs dist_compare dist_fxt:FxT-ASMC dist_ki
 
 ```
 controller ──cmd_vel_raw──► [ + d(t), limit ] ──cmd_vel──► robot
-d_v(t) = v_step + v_noise·U(−1, 1)   for v_on ≤ t < T_end   (default 0.03 ± 0.01 m/s from 35 % of the lap)
-d_ω(t) = w_step + w_noise·U(−1, 1)   for w_on ≤ t < T_end   (default 0.3 ± 0.1 rad/s from 60 % of the lap)
+d_v(t) = v_step + v_noise·U(−1, 1)   for v_on ≤ t < v_off   (default 0.08 ± 0.01 m/s, 30–45 % of the lap)
+d_ω(t) = w_step + w_noise·U(−1, 1)   for w_on ≤ t < w_off   (default 0.6 ± 0.1 rad/s, 50–75 % of the lap)
 ```
 
-T_end is the end of the reference lap; the noise is uniform, drawn anew at every control step (fixed seed, so runs are repeatable). The controller does not know d(t). It represents an actuator bias plus noise (unequal motors, a slope, wheel slip). This is the `/cmd_vel` equivalent of the paper's Scenario 2.
+Each channel acts for a limited time. The size is chosen so that the disturbance visibly pushes the robot off the path (about 2–3 cm with FxT-ASMC in Gazebo, 8–19 cm with the kinematic controller alone), and the window is long enough for FxT-ASMC to bring the robot back within 1 cm while the disturbance is still acting (2–5 s after the switch-on). `compare_runs` reports this as the disturbance response: the peak distance from the path in each window and the time from which the robot stays within 1 cm. The noise is uniform, drawn anew at every control step (fixed seed, so runs are repeatable). The controller does not know d(t). It represents an actuator bias plus noise (unequal motors, a slope, wheel slip). This is the `/cmd_vel` equivalent of the paper's Scenario 2.
 
 ## 4. Experiment scripts
 
 With Gazebo running:
 
 ```bash
-bash experiments/sim.sh all        # or S1, S2, S3, S4, S5   (about 25 min for all)
+bash experiments/sim.sh all        # or S1, S2, S3, S4   (about 20 min for all)
 ```
 
 | Scenario | Question | Runs |
@@ -84,18 +81,8 @@ bash experiments/sim.sh all        # or S1, S2, S3, S4, S5   (about 25 min for a
 | S2 | disturbance rejection | circle, FxT-ASMC vs kinematic only |
 | S3 | harder path (curvature changes sign) | figure-eight, without and with disturbance |
 | S4 | wrong plant model in the controller | τ ×3 and τ ÷3 |
-| S5 | comparison with the classical C-ASMC | circle and figure-eight |
 
-## 5. Offline scripts (no ROS)
-
-| Command | Purpose | Output |
-|---|---|---|
-| `python3 offline/paper_sim.py` | reproduce the paper's simulations with its voltage model | `results/paper_sim/` |
-| `python3 offline/burger_sim.py` | Burger model (first-order speed loop, 30 Hz, limits); gain tuning | `results/burger_sim/` |
-| `python3 offline/casmc_compare.py` | retune C-ASMC with the same procedure, compare under disturbance | `results/burger_sim/` |
-| `python3 offline/arena_plan.py [small]` | floor layout for the real-robot runs | `results/arena/` |
-
-## 6. Speed-loop identification
+## 5. Speed-loop identification
 
 ```bash
 ros2 run fxt_asmc_controller step_test --ros-args -p use_sim_time:=true
