@@ -59,7 +59,7 @@ def disturbance_windows(path, d):
             for k, name in (('d_v', 'v'), ('d_w', 'ω')) if np.abs(d[k]).max() > 1e-6]
 
 
-def response(d, t_on, t_off, tol=0.01):
+def response(d, t_on, t_off, tol=0.012):
     """How far a disturbance pushed the robot off the path, and when it was back.
 
     Returns (peak |e_pos| [mm], time of the peak [s], back-on-track time [s] or None): back on
@@ -135,7 +135,7 @@ def compare(out_name, run_args):
         lines.append(f'{a2:5.1f}–{b:5.1f} s    ' + '  '.join(f'{c:>34s}' for c in cells))
     if windows:
         lines += ['', 'Disturbance response: largest distance from the path while the disturbance acts, and the time',
-                  'from which the robot stays within 1 cm of the path until the disturbance switches off',
+                  'from which the robot stays within 1.2 cm of the path until the disturbance switches off',
                   f"{'run':>36s}  {'channel, window [s]':>20s}  {'peak [mm] at [s]':>17s}  {'back on track [s]':>17s}"]
         for d, lab in runs:
             for name, a, b in windows:

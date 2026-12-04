@@ -35,7 +35,7 @@ No simulation may run on the same `ROS_DOMAIN_ID`.
 
 The reference exists only in the odometry frame. To put it on a known patch of floor, tape a point **O** (the reference start) with an arrow along the reference's initial heading, and before each run place the robot at its start mark relative to O. The robot centre is the middle of the wheel axle.
 
-Small arena (`ARENA=small`): circle of radius 0.35 m (its centre 35 cm to the left of O), figure-eight of size 0.5 m. Start marks:
+Small arena (`ARENA=small`, the lab arena of 1.40 × 1.70 m): circle of radius 0.45 m (its centre 45 cm to the left of O), figure-eight of size 0.65 m (1.3 × 0.65 m). The arrow at O is parallel to the long walls and O is 85 cm from a short wall; from the right-hand long wall it is 30 cm for the circle and 70 cm (the middle) for the figure-eight. The script prints where O goes before every run. Start marks:
 
 | Mark | Position from O | Heading |
 |---|---|---|

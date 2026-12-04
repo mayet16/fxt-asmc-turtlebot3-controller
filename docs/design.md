@@ -44,10 +44,10 @@ Each run is **one complete lap**. The path is followed in a warped time τ(t) wi
 
 | Path | Size | Lap (with the 2 s ramps) |
 |---|---|---|
-| circle | radius 1 m / 0.35 m | 43.9 s / 16.7 s |
-| figure-eight | 2 × 1 m / 1 × 0.5 m | 61.2 s / 31.6 s |
+| circle | radius 1 m / 0.45 m | 43.9 s / 30.3 s |
+| figure-eight | 2 × 1 m / 1.3 × 0.65 m | 61.2 s / 59.8 s |
 
-(peak reference speed 0.15 m/s)
+(Gazebo layout at 0.15 m/s / lab layout at 0.10 m/s peak reference speed)
 
 ## 3. Adaptation to the TurtleBot3 Burger
 

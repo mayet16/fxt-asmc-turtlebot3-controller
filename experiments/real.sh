@@ -11,11 +11,12 @@
 # Settings from the environment (export them before running):
 #   TAU_V, TAU_W   tau identified in R0 (default: Gazebo values from config/fxt_params.yaml)
 #   V_REF          reference speed [m/s] (default 0.15 from config/fxt_params.yaml). Each wheel is limited
-#                  to 0.22 m/s and |v| + 0.08|w| must stay below it, so on the small circle (0.35 m) 0.15
+#                  to 0.22 m/s and |v| + 0.08|w| must stay below it, so on the small-arena paths 0.15
 #                  leaves little room for corrections: use 0.10 there
 #   CMD_STAMPED    false if `ros2 topic info /cmd_vel` says geometry_msgs/msg/Twist (default true)
-#   ARENA          small = the lab's 4 x 5 ft (1.22 x 1.52 m) arena: circle 0.35 m, eight 0.5 m, start marks
-#                  closer to O (docs/figures/arena_plan_small.png). Default: large (2.5 x 3.1 m)
+#   ARENA          small = the lab arena (1.40 x 1.70 m): circle 0.45 m, eight 0.65 m, start marks closer
+#                  to O; O 85 cm from a short wall and 30 cm (circle) or 70 cm (eight) from the right-hand
+#                  long wall (docs/figures/arena_plan_small.png). Default: large (2.5 x 3.1 m)
 #   SIZE           large arena only: circle radius / figure-eight half-width [m] (default 1.0; 0.75, 0.5)
 #
 # Before every run the script says where to put the robot (start marks relative to the taped point O)
@@ -58,10 +59,11 @@ if [[ $ARENA == small ]]; then
   )
 fi
 
-ask() {  # ask <start letter or text> <run name>
+ask() {  # ask <start letter or text> <run name> [where card O goes]
   local where=${WHERE[$1]:-$1}
   echo
   echo "=== next run: $2"
+  [[ -n $3 ]] && echo "    card O: $3"
   echo "    put the robot at: $where"
   read -r -p "    Enter = start, s = skip, q = quit > " ans
   [[ $ans == q ]] && exit 0
@@ -73,9 +75,12 @@ ask() {  # ask <start letter or text> <run name>
 # Each run is one complete lap; the robot stops by itself at the end point.
 run() {
   local s=$1 traj=$2 range=$3 name=$4; shift 4
-  ask "$s" "$name" || return 0
-  local size=$SIZE
-  if [[ $ARENA == small ]]; then [[ $traj == circle ]] && size=0.35 || size=0.5; fi
+  local size=$SIZE oplace=
+  if [[ $ARENA == small ]]; then
+    if [[ $traj == circle ]]; then size=0.45; oplace="85 cm from a short wall, 30 cm from the right-hand long wall"
+    else size=0.65; oplace="85 cm from a short wall, 70 cm from the right-hand long wall (middle)"; fi
+  fi
+  ask "$s" "$name" "$oplace" || return 0
   ros2 launch fxt_asmc_controller track.launch.py sim:=false cmd_stamped:=$CMD_STAMPED \
     trajectory:=$traj size:=$size max_range:=$range run_name:=$name \
     ${START[$s]} "${EXTRA[@]}" "$@" || true
@@ -85,7 +90,7 @@ cmp() { ros2 run fxt_asmc_controller compare_runs "$@" || true; }
 # safety radius scales with the trajectory size (2.8 m circle, 1.7 m eight at size 1)
 RC=$(python3 -c "print(round(2.8*$SIZE+0.3,1))")
 RE=$(python3 -c "print(round(1.7*$SIZE+0.3,1))")
-if [[ $ARENA == small ]]; then RC=1.0; RE=0.9; fi
+if [[ $ARENA == small ]]; then RC=1.2; RE=1.0; fi
 
 case $WHICH in
 R0)
