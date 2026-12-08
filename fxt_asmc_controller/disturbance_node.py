@@ -34,8 +34,8 @@ from fxt_asmc_controller.core import limit_cmd
 class DisturbanceInjector(Node):
     def __init__(self):
         super().__init__('fxt_disturbance')
-        P = {'v_step': 0.08, 'v_noise': 0.01, 'v_on_frac': 0.30, 'v_off_frac': 0.45,
-             'w_step': 0.6, 'w_noise': 0.1, 'w_on_frac': 0.50, 'w_off_frac': 0.75,
+        P = {'v_step': 0.12, 'v_noise': 0.015, 'v_on_frac': 0.30, 'v_off_frac': 0.45,
+             'w_step': 1.5, 'w_noise': 0.25, 'w_on_frac': 0.50, 'w_off_frac': 0.75,
              'v_max': 0.22, 'w_max': 2.84, 'wheel_max': 0.22, 'wheel_separation': 0.160,
              'cmd_stamped': True, 'seed': 7}
         for name, default in P.items():

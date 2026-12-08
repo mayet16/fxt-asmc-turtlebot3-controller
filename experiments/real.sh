@@ -2,11 +2,10 @@
 # Experiments on the real TurtleBot3 Burger. See docs/real_robot.md first.
 # The robot must be running its bringup, and `ros2 topic echo /odom` must work on this computer.
 #
-# Usage:  bash experiments/real.sh R0|R1|R2|R3|R4
+# Usage:  bash experiments/real.sh R0|R1|R2|R3
 #   R0  step test (identify tau)        R1  circle, starts A-D, no disturbance
 #   R2  circle + disturbance, FxT vs kinematic only
 #   R3  figure-eight, no disturbance / disturbance FxT / disturbance kinematic only
-#   R4  circle + disturbance, wrong tau (x3, /3)
 #
 # Settings from the environment (export them before running):
 #   TAU_V, TAU_W   tau identified in R0 (default: Gazebo values from config/fxt_params.yaml)
@@ -22,7 +21,7 @@
 # Before every run the script says where to put the robot (start marks relative to the taped point O)
 # and waits: Enter = run, s = skip, q = quit. Ctrl+C during a run stops the robot and saves the log.
 set -e
-WHICH=${1:?usage: bash experiments/real.sh R0|R1|R2|R3|R4}
+WHICH=${1:?usage: bash experiments/real.sh R0|R1|R2|R3}
 CMD_STAMPED=${CMD_STAMPED:-true}
 SIZE=${SIZE:-1.0}
 ARENA=${ARENA:-large}
@@ -116,12 +115,5 @@ R3)
   run A eight $RE R3_eight_dist_fxt disturbance:=true
   run A eight $RE R3_eight_dist_kin disturbance:=true inner_loop:=false
   cmp R3_compare "R3_eight_dist_fxt:FxT-ASMC" "R3_eight_dist_kin:kinematic only" ;;
-R4)
-  T_V=${TAU_V:-0.13}; T_W=${TAU_W:-0.05}
-  run A circle $RC R4_tau_x3 disturbance:=true \
-    tau_v:=$(python3 -c "print(3*$T_V)") tau_w:=$(python3 -c "print(3*$T_W)")
-  run A circle $RC R4_tau_div3 disturbance:=true \
-    tau_v:=$(python3 -c "print($T_V/3)") tau_w:=$(python3 -c "print($T_W/3)")
-  cmp R4_compare "R2_fxt:τ identified" "R4_tau_x3:τ ×3" "R4_tau_div3:τ ÷3" "R2_kin:kinematic only" ;;
 *) echo "unknown scenario $WHICH"; exit 1 ;;
 esac

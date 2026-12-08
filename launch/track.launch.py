@@ -5,7 +5,6 @@
     ros2 launch fxt_asmc_controller track.launch.py trajectory:=eight
     ros2 launch fxt_asmc_controller track.launch.py disturbance:=true run_name:=S2_fxt
     ros2 launch fxt_asmc_controller track.launch.py disturbance:=true inner_loop:=false run_name:=S2_kin
-    ros2 launch fxt_asmc_controller track.launch.py tau_v:=0.4 tau_w:=0.2 run_name:=S4_wrong_tau
 
 Real robot: add sim:=false (wall clock instead of Gazebo's /clock) and a safety radius, e.g.
     ros2 launch fxt_asmc_controller track.launch.py sim:=false max_range:=2.5 run_name:=R1_a

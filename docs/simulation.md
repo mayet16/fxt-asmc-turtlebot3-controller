@@ -61,26 +61,27 @@ ros2 run fxt_asmc_controller compare_runs dist_compare dist_fxt:FxT-ASMC dist_ki
 
 ```
 controller ──cmd_vel_raw──► [ + d(t), limit ] ──cmd_vel──► robot
-d_v(t) = v_step + v_noise·U(−1, 1)   for v_on ≤ t < v_off   (default 0.08 ± 0.01 m/s, 30–45 % of the lap)
-d_ω(t) = w_step + w_noise·U(−1, 1)   for w_on ≤ t < w_off   (default 0.6 ± 0.1 rad/s, 50–75 % of the lap)
+d_v(t) = v_step + v_noise·U(−1, 1)   for v_on ≤ t < v_off   (default 0.12 ± 0.015 m/s, 30–45 % of the lap)
+d_ω(t) = w_step + w_noise·U(−1, 1)   for w_on ≤ t < w_off   (default 1.5 ± 0.25 rad/s, 50–75 % of the lap)
 ```
 
-Each channel acts for a limited time. The size is chosen so that the disturbance visibly pushes the robot off the path (about 2–3 cm with FxT-ASMC in Gazebo, 8–19 cm with the kinematic controller alone), and the window is long enough for FxT-ASMC to bring the robot back on the path while the disturbance is still acting (2–5 s after the switch-on). `compare_runs` reports this as the disturbance response: the peak distance from the path in each window and the time from which the robot stays within 1.2 cm (above the odometry noise of the real robot, about 1 cm on the figure-eight, and below the smallest push-off, about 1.5 cm). The noise is uniform, drawn anew at every control step (fixed seed, so runs are repeatable). The controller does not know d(t). It represents an actuator bias plus noise (unequal motors, a slope, wheel slip). This is the `/cmd_vel` equivalent of the paper's Scenario 2.
+Each channel acts for a limited time. The size is chosen so that the disturbance visibly pushes the robot off the path (in Gazebo on the lab paths, FxT-ASMC about 2.4 cm by d_v and 6–8 cm by d_ω, the kinematic controller alone 12–40 cm), and the window is long enough for FxT-ASMC to bring the robot back on the path while the disturbance is still acting (2.4–8.8 s after the switch-on). A larger d_v would not push harder: at the switch-on the robot already receives v_ref + d_v = 0.22 m/s, its top speed. `compare_runs` reports this as the disturbance response: the peak distance from the path in each window and the time from which the robot stays within 1.2 cm (above the odometry noise of the real robot, about 1 cm on the figure-eight, and below the smallest push-off, about 2.4 cm). The noise is uniform, drawn anew at every control step (fixed seed, so runs are repeatable). The controller does not know d(t). It represents an actuator bias plus noise (unequal motors, a slope, wheel slip). This is the `/cmd_vel` equivalent of the paper's Scenario 2.
 
 ## 4. Experiment scripts
 
 With Gazebo running:
 
 ```bash
-bash experiments/sim.sh all        # or S1, S2, S3, S4   (about 20 min for all)
+bash experiments/sim.sh all        # or S1, S2, S3   (about 10 min for all)
 ```
 
 | Scenario | Question | Runs |
 |---|---|---|
-| S1 | convergence from different start poses | circle, 6 starts |
+| S1 | convergence from different start poses | circle, start marks A–D |
 | S2 | disturbance rejection | circle, FxT-ASMC vs kinematic only |
 | S3 | harder path (curvature changes sign) | figure-eight, without and with disturbance |
-| S4 | wrong plant model in the controller | τ ×3 and τ ÷3 |
+
+The scripts use the lab layout of the real robot (circle radius 0.45 m, figure-eight 0.65 m, 0.10 m/s, start marks A–D), so Gazebo and real-robot runs can be compared directly.
 
 ## 5. Speed-loop identification
 

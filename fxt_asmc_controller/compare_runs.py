@@ -18,6 +18,7 @@ from fxt_asmc_controller.plot_results import drop_glitches, load  # noqa: E402
 
 RESULTS = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'results')
 COLORS = ['b', 'r', 'g', 'm', 'k', 'c', 'tab:orange', 'tab:brown']
+WIN_COLORS = {'v': 'tab:orange', 'ω': 'tab:green'}   # disturbance windows (d_v, d_ω)
 
 
 def resolve(arg):
@@ -91,14 +92,40 @@ def compare(out_name, run_args):
     runs = [(load(os.path.join(p, 'log.csv')), lab) for p, lab in zip(paths, labels)]
     out = os.path.join(RESULTS, out_name)
     os.makedirs(out, exist_ok=True)
-
-    fig, ax = plt.subplots(figsize=(6, 5.5))
     d0 = runs[0][0]
-    ax.plot(d0['xd'], d0['yd'], color='#888', lw=3, alpha=.4, label='reference')
-    for (d, lab), c in zip(runs, COLORS):
-        ax.plot(d['x'], d['y'], c, lw=1.1, label=lab)
-    ax.set_aspect('equal'); ax.grid(alpha=.3); ax.legend(fontsize=8)
+    t_end = min(d['t'][-1] for d, _ in runs)
+    windows = []
+    for p, (d, _) in zip(paths, runs):     # the first run with a disturbance gives the windows
+        windows = disturbance_windows(p, d)
+        if windows:
+            break
+
+    def draw_paths(ax, lw):
+        ax.plot(d0['xd'], d0['yd'], color='#888', lw=3, alpha=.4, label='reference')
+        for name, a, b in windows:      # the part of the reference driven while each channel acts
+            m = (d0['t'] >= a) & (d0['t'] < b)
+            ax.plot(d0['xd'][m], d0['yd'][m], color=WIN_COLORS[name], lw=9, alpha=.3,
+                    solid_capstyle='butt', label=f'd_{name} on ({a:.1f}–{b:.1f} s)')
+        for (d, lab), c in zip(runs, COLORS):
+            ax.plot(d['x'], d['y'], c, lw=lw, label=lab)
+        ax.set_aspect('equal'); ax.grid(alpha=.3)
+
+    # one zoom per disturbance window, on the largest push of the first run (FxT-ASMC in R2/R3/S2/S3)
+    zooms = [(r[0], r[1], name) for name, a, b in windows for r in [response(d0, a, b)] if r is not None]
+    fig, axs = plt.subplots(1, 1 + len(zooms), figsize=(6 + 4.5 * len(zooms), 5.5),
+                            gridspec_kw={'width_ratios': [1.35] + [1] * len(zooms)})
+    ax = axs[0] if zooms else axs
+    draw_paths(ax, 1.1)
+    ax.legend(fontsize=8)
     ax.set_xlabel('x [m]'); ax.set_ylabel('y [m]'); ax.set_title('Trajectories')
+    for az, (peak, tk, name) in zip(axs[1:] if zooms else [], zooms):
+        k = int(np.argmin(np.abs(d0['t'] - tk)))
+        h = max(2.5 * peak / 1000, 0.05)
+        draw_paths(az, 1.6)
+        az.set_xlim(d0['x'][k] - h, d0['x'][k] + h); az.set_ylim(d0['y'][k] - h, d0['y'][k] + h)
+        az.set_xlabel('x [m]')
+        az.set_title(f'Zoom d_{name}: {runs[0][1]} {peak:.0f} mm off', fontsize=10, color=WIN_COLORS[name])
+        ax.indicate_inset_zoom(az, edgecolor=WIN_COLORS[name])
     fig.tight_layout(); fig.savefig(os.path.join(out, 'trajectory.png'), dpi=130); plt.close(fig)
 
     panels = [('ex', 'e_x [m]'), ('ey', 'e_y [m]'), ('ephi', 'e_φ [rad]'),
@@ -108,19 +135,16 @@ def compare(out_name, run_args):
     for ax, (key, lab) in zip(axs, panels):
         for (d, name), c in zip(runs, COLORS):
             ax.plot(d['t'], drop_glitches(d, key), c, lw=.9, label=name)
+        for name, a, b in windows:
+            ax.axvspan(a, b, color=WIN_COLORS[name], alpha=.15, lw=0,
+                       label=f'd_{name} on' if ax is axs[0] else None)
         ax.set_ylabel(lab, fontsize=8); ax.grid(alpha=.3)
-    axs[0].legend(fontsize=8, loc='upper right'); axs[0].set_title('Errors and applied disturbance')
+    axs[0].legend(fontsize=8, loc='upper right'); axs[0].set_title('Errors and applied disturbance (shaded: disturbance on)')
     axs[-1].set_xlabel('t [s]')
     fig.tight_layout(); fig.savefig(os.path.join(out, 'errors.png'), dpi=120); plt.close(fig)
 
-    # statistics per time window, split at the disturbance switch-on times
-    t_end = min(d['t'][-1] for d, _ in runs)
-    edges, windows = [0.0], []
-    for p, (d, _) in zip(paths, runs):     # the first run with a disturbance gives the windows
-        windows = disturbance_windows(p, d)
-        if windows:
-            edges += [x for _, a, b in windows for x in (a, b) if x < t_end]
-            break
+    # statistics per time window, split at the disturbance switch-on and switch-off times
+    edges = [0.0] + [x for _, a, b in windows for x in (a, b) if x < t_end]
     edges = sorted(set(edges)) + [t_end]
     lines = [f"{'window':>14s}  " + '  '.join(f'{lab[:22]:>34s}' for _, lab in runs),
              f"{'':>14s}  " + '  '.join(f"{'RMS pos | max pos [mm] | RMS φ [rad]':>34s}" for _ in runs)]
