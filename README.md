@@ -98,11 +98,13 @@ Same layout in Gazebo and in the lab (1.40 × 1.70 m arena): circle of radius 0.
 |---|---|
 | ![Lab arena](docs/figures/arena_lab6.jpg) | ![Arena layout](docs/figures/arena_layout.png) |
 
-| Gazebo | Real robot | Path | Content |
-|---|---|---|---|
-| S1 | R1 | circle | convergence from start marks A, B, C, D; no disturbance |
-| S2 | R2 | circle | disturbance: FxT-ASMC vs kinematic only |
-| S3 | R3 | figure-eight | without disturbance; with disturbance: FxT-ASMC vs kinematic only |
+**Scenario names.** **S** = simulation in Gazebo, **R** = real robot. The number is the scenario and means the same experiment in both: S2 and R2 are the same test, once in Gazebo and once on the real Burger. R0 is the step test on the real robot that identifies the speed-loop time constant τ (no tracking).
+
+| Scenario | Gazebo | Real robot | Path | Content |
+|---|---|---|---|---|
+| 1. Convergence | S1 | R1 | circle | convergence from start marks A, B, C, D; no disturbance |
+| 2. Disturbance rejection | S2 | R2 | circle | disturbance: FxT-ASMC vs kinematic only |
+| 3. Harder path | S3 | R3 | figure-eight (curvature changes sign) | without disturbance; with disturbance: FxT-ASMC vs kinematic only |
 
 **Disturbance.** A separate node adds, between controller and robot, $d_v = 0.12 \pm 0.015$ m/s during 30–45 % of the lap and $d_\omega = 1.5 \pm 0.25$ rad/s during 50–75 % (step plus uniform noise). On the circle (30 s lap) this is 9.1–13.6 s for $d_v$ and 15.1–22.7 s for $d_\omega$; on the figure-eight (60 s lap) 17.9–26.9 s and 29.9–44.8 s. The controller is not told about it. Robustness criterion: the robot must be back within 1.2 cm of the path **before the disturbance switches off**.
 
@@ -261,51 +263,139 @@ The R3 run with d_v was a poorer run (two watchdog stops before the disturbance)
 
 ## Getting started
 
-### Requirements
+Tested on Ubuntu 24.04 with ROS 2 Jazzy and Gazebo Harmonic (laptop, simulation) and on the lab computer with the real TurtleBot3 Burger. ROS 2 Humble also works for the real robot.
 
-- ROS 2 Humble or Jazzy
-- TurtleBot3 packages; for simulation `turtlebot3_gazebo` with Gazebo
-- Python 3 with numpy and matplotlib
+### 1. Install the requirements
 
-### Build
+ROS 2 Jazzy (desktop) must already be installed ([installation guide](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html)). Then:
 
 ```bash
+sudo apt install python3-colcon-common-extensions python3-numpy python3-matplotlib \
+                 ros-jazzy-ros-gz ros-jazzy-rviz2
+```
+
+TurtleBot3 packages, built from source as in the [ROBOTIS e-Manual](https://emanual.robotis.com/docs/en/platform/turtlebot3/quick-start/) (only needed once; the simulation package is needed only for Gazebo):
+
+```bash
+mkdir -p ~/turtlebot3_ws/src && cd ~/turtlebot3_ws/src
+git clone -b jazzy https://github.com/ROBOTIS-GIT/DynamixelSDK.git
+git clone -b jazzy https://github.com/ROBOTIS-GIT/turtlebot3_msgs.git
+git clone -b jazzy https://github.com/ROBOTIS-GIT/turtlebot3.git
+git clone -b jazzy https://github.com/ROBOTIS-GIT/turtlebot3_simulations.git
+cd ~/turtlebot3_ws && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install
+```
+
+### 2. Build this package
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/turtlebot3_ws/install/setup.bash
 mkdir -p ~/fxt_ws/src && cd ~/fxt_ws/src
 git clone https://github.com/mayet16/fxt-asmc-turtlebot3-controller.git fxt_asmc_controller
 cd ~/fxt_ws && colcon build --symlink-install
+```
+
+In **every new terminal**:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/turtlebot3_ws/install/setup.bash
 source ~/fxt_ws/install/setup.bash
-```
-
-### Simulation
-
-```bash
-# terminal 1: Gazebo with the Burger
 export TURTLEBOT3_MODEL=burger
-ros2 launch fxt_asmc_controller sim.launch.py rviz:=true
-
-# terminal 2: one run, from the package folder
 cd ~/fxt_ws/src/fxt_asmc_controller
-ros2 launch fxt_asmc_controller track.launch.py run_name:=demo
-ros2 launch fxt_asmc_controller track.launch.py disturbance:=true run_name:=demo_dist
-ros2 launch fxt_asmc_controller track.launch.py disturbance:=true inner_loop:=false run_name:=demo_kin
-
-# or all scenarios S1-S3 (results/S*_compare/ holds the comparison)
-bash experiments/sim.sh all
 ```
 
-Each run writes `results/<run_name>/`: `log.csv`, `summary.txt` and the figures (trajectory, posture and velocity errors, commands, sliding variables and adaptive gains, disturbance). Compare runs with `ros2 run fxt_asmc_controller compare_runs <out_name> <run>[:<label>] ...`. All launch arguments: [docs/simulation.md](docs/simulation.md).
+All gains and settings are in [config/fxt_params.yaml](config/fxt_params.yaml); any of them can also be given as a launch argument.
 
-### Real robot
+### 3. Simulation (Gazebo + RViz)
 
-Start the robot's normal bringup, then on the computer (same `ROS_DOMAIN_ID`):
+**Terminal 1:** start Gazebo with the Burger, and RViz with the reference (thick blue) and the robot path (thin red):
 
 ```bash
-cd ~/fxt_ws/src/fxt_asmc_controller
-export ARENA=small V_REF=0.10 TAU_V=0.202 TAU_W=0.202
-bash experiments/real.sh R1      # R0 (step test) | R1 | R2 | R3
+ros2 launch fxt_asmc_controller sim.launch.py rviz:=true
 ```
 
-The script says where to place the robot before every run. Arena layout, interface checks and safety: [docs/real_robot.md](docs/real_robot.md).
+**Terminal 2:** one tracking run. The robot starts away from the reference, converges, drives one lap and stops by itself at the end point:
+
+```bash
+ros2 launch fxt_asmc_controller track.launch.py run_name:=demo                                 # FxT-ASMC, no disturbance
+ros2 launch fxt_asmc_controller track.launch.py disturbance:=true run_name:=demo_fxt           # with the disturbance
+ros2 launch fxt_asmc_controller track.launch.py disturbance:=true inner_loop:=false run_name:=demo_kin   # kinematic only (baseline)
+ros2 run fxt_asmc_controller compare_runs demo_compare demo_fxt:FxT-ASMC demo_kin:"kinematic only"
+```
+
+Or reproduce all the simulation results of this README (lab layout, about 10 min; Gazebo stays open in terminal 1):
+
+```bash
+bash experiments/sim.sh all        # or S1, S2, S3 one at a time
+```
+
+| Scenario | What it tests | Runs | Comparison |
+|---|---|---|---|
+| S1 | convergence from different start poses | circle r = 0.45 m from starts A, B, C, D | `results/S1_compare/` |
+| S2 | disturbance rejection | circle with disturbance, FxT-ASMC then kinematic only | `results/S2_compare/` |
+| S3 | path whose curvature changes sign | figure-eight: clean, then disturbed FxT-ASMC and kinematic only | `results/S3_compare/` |
+
+Useful launch arguments (full list in [docs/simulation.md](docs/simulation.md)):
+
+| Argument | Meaning |
+|---|---|
+| `trajectory:=circle` / `eight`, `size:=0.45` | path and its size [m] |
+| `v_ref:=0.10` | reference speed [m/s] |
+| `start_x`, `start_y`, `start_yaw` | start pose relative to the reference start O |
+| `disturbance:=true`, `v_step`, `w_step` | switch on the disturbance and set its size |
+| `inner_loop:=false` | kinematic controller only |
+| `tau_v`, `tau_w` | speed-loop time constants of the plant model |
+
+Speed-loop identification in Gazebo (prints τ_v and τ_ω): `ros2 run fxt_asmc_controller step_test --ros-args -p use_sim_time:=true`.
+
+### 4. Real TurtleBot3 Burger
+
+Nothing on the robot is modified; the controller runs on the computer and only uses `/odom` and `/cmd_vel`. Full details (arena, checks, safety): [docs/real_robot.md](docs/real_robot.md).
+
+1. **Start the robot** (on the robot, over SSH):
+   ```bash
+   export TURTLEBOT3_MODEL=burger
+   ros2 launch turtlebot3_bringup robot.launch.py
+   ```
+2. **On the computer**, in every terminal: the setup of step 2, plus the robot's domain id. No simulation may run on the same domain.
+   ```bash
+   export ROS_DOMAIN_ID=<robot's domain id>
+   ```
+3. **Check the connection:**
+   ```bash
+   ros2 topic list                                          # /odom and /cmd_vel must be there
+   ros2 topic hz /odom                                      # 20-100 Hz
+   ros2 topic info /cmd_vel                                 # Twist -> export CMD_STAMPED=false
+   ros2 topic echo --once /battery_state --field voltage    # above 11.0 V
+   ```
+4. **Mark the arena:** tape the reference start **O** with an arrow along the initial heading, and the start marks A–D around it ([layout](docs/figures/arena_plan_small.png)). Before every run the script prints where O and the robot go.
+5. **Identify the speed loop (R0)**, once per robot, and export the printed values:
+   ```bash
+   export ARENA=small V_REF=0.10
+   bash experiments/real.sh R0
+   export TAU_V=0.202 TAU_W=0.202      # the values printed by R0 (ours: 0.202 s)
+   ```
+6. **Run the experiments:**
+   ```bash
+   bash experiments/real.sh R1     # circle from starts A-D, no disturbance
+   bash experiments/real.sh R2     # circle with disturbance: FxT-ASMC, then kinematic only
+   bash experiments/real.sh R3     # figure-eight: clean, then disturbed FxT-ASMC and kinematic only
+   ```
+   Before each run: place the robot, press Enter (s = skip, q = quit). `W_STEP=1.0` sets a smaller d_ω.
+7. **Stop at any time** with Ctrl+C (the robot stops and the run is still saved). The controller also stops the robot if it leaves the arena radius or if `/odom` stops.
+
+### 5. Outputs
+
+Every run writes `results/<run_name>/`:
+
+| File | Content |
+|---|---|
+| `log.csv` | time, reference and robot pose, errors, commands, σ, adaptive gains, disturbance |
+| `summary.txt` | convergence time, RMS errors, how the run ended, final error to the end point, disturbance switch times |
+| `trajectory.png`, `posture_errors.png`, `velocity_errors.png`, `commands.png`, `adaptive_gains.png`, `disturbance.png` | figures of the run (the last one only with the disturbance) |
+
+Each scenario also writes `results/<S or R>_compare/` with the overlaid trajectories (`trajectory.png`), the errors over time (`errors.png`) and `comparison.txt` (RMS error per time window, convergence time, push-off by the disturbance and the time to get back within 1.2 cm). These are the numbers in the Results section.
 
 ## Repository layout
 
