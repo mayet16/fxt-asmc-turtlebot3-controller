@@ -12,6 +12,7 @@
 #   V_REF          reference speed [m/s] (default 0.15 from config/fxt_params.yaml). Each wheel is limited
 #                  to 0.22 m/s and |v| + 0.08|w| must stay below it, so on the small-arena paths 0.15
 #                  leaves little room for corrections: use 0.10 there
+#   W_STEP         size of the d_ω disturbance [rad/s] (default 1.5); noise W_STEP/6
 #   CMD_STAMPED    false if `ros2 topic info /cmd_vel` says geometry_msgs/msg/Twist (default true)
 #   ARENA          small = the lab arena (1.40 x 1.70 m): circle 0.45 m, eight 0.65 m, start marks closer
 #                  to O; O 85 cm from a short wall and 30 cm (circle) or 70 cm (eight) from the right-hand
@@ -29,6 +30,8 @@ EXTRA=()
 [[ -n $TAU_V ]] && EXTRA+=("tau_v:=$TAU_V")
 [[ -n $TAU_W ]] && EXTRA+=("tau_w:=$TAU_W")
 [[ -n $V_REF ]] && EXTRA+=("v_ref:=$V_REF")
+# W_STEP: size of the d_ω disturbance [rad/s] (default 1.5 from disturbance_node.py); noise = W_STEP/6
+[[ -n $W_STEP ]] && EXTRA+=("w_step:=$W_STEP" "w_noise:=$(python3 -c "print(round($W_STEP/6, 3))")")
 
 declare -A START=(
   [A]="start_x:=-0.3 start_y:=0.1 start_yaw:=0.0"

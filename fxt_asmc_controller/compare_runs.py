@@ -112,20 +112,34 @@ def compare(out_name, run_args):
 
     # one zoom per disturbance window, on the largest push of the first run (FxT-ASMC in R2/R3/S2/S3)
     zooms = [(r[0], r[1], name) for name, a, b in windows for r in [response(d0, a, b)] if r is not None]
-    fig, axs = plt.subplots(1, 1 + len(zooms), figsize=(6 + 4.5 * len(zooms), 5.5),
-                            gridspec_kw={'width_ratios': [1.35] + [1] * len(zooms)})
-    ax = axs[0] if zooms else axs
+    # main panel sized to the path's shape (the eight is twice as wide as tall); each zoom sits on the
+    # side of the main panel nearest to the region it shows, stacked top to bottom by height
+    xs = np.concatenate([d0['xd']] + [d['x'] for d, _ in runs])
+    ys = np.concatenate([d0['yd']] + [d['y'] for d, _ in runs])
+    aspect = min(max((np.ptp(xs) + .1) / (np.ptp(ys) + .1), .8), 2.5)
+    zc = [(int(np.argmin(np.abs(d0['t'] - tk))), peak, name) for peak, tk, name in zooms]
+    xmid = (xs.min() + xs.max()) / 2
+    sides = {'left': sorted([z for z in zc if d0['x'][z[0]] < xmid], key=lambda z: -d0['y'][z[0]]),
+             'right': sorted([z for z in zc if d0['x'][z[0]] >= xmid], key=lambda z: -d0['y'][z[0]])}
+    rows = max(1, len(sides['left']), len(sides['right']))
+    H = max(5.5, 3.3 * rows)
+    cols = (['left'] if sides['left'] else []) + ['main'] + (['right'] if sides['right'] else [])
+    widths = [H * aspect * .85 if c == 'main' else H / rows for c in cols]
+    fig = plt.figure(figsize=(sum(widths) + 1.5, H + .8))
+    gs = fig.add_gridspec(rows, len(cols), width_ratios=widths)
+    ax = fig.add_subplot(gs[:, cols.index('main')])
     draw_paths(ax, 1.1)
-    ax.legend(fontsize=8)
+    ax.legend(fontsize=8, loc='upper center', bbox_to_anchor=(.5, -.1), ncol=3, frameon=False)
     ax.set_xlabel('x [m]'); ax.set_ylabel('y [m]'); ax.set_title('Trajectories')
-    for az, (peak, tk, name) in zip(axs[1:] if zooms else [], zooms):
-        k = int(np.argmin(np.abs(d0['t'] - tk)))
-        h = max(2.5 * peak / 1000, 0.05)
-        draw_paths(az, 1.6)
-        az.set_xlim(d0['x'][k] - h, d0['x'][k] + h); az.set_ylim(d0['y'][k] - h, d0['y'][k] + h)
-        az.set_xlabel('x [m]')
-        az.set_title(f'Zoom d_{name}: {runs[0][1]} {peak:.0f} mm off', fontsize=10, color=WIN_COLORS[name])
-        ax.indicate_inset_zoom(az, edgecolor=WIN_COLORS[name])
+    for side in ('left', 'right'):
+        for row, (k, peak, name) in enumerate(sides[side]):
+            az = fig.add_subplot(gs[row, cols.index(side)])
+            h = max(2.5 * peak / 1000, 0.05)
+            draw_paths(az, 1.6)
+            az.set_xlim(d0['x'][k] - h, d0['x'][k] + h); az.set_ylim(d0['y'][k] - h, d0['y'][k] + h)
+            az.tick_params(labelsize=8)
+            az.set_title(f'Zoom d_{name}: {runs[0][1]} {peak:.0f} mm off', fontsize=9, color=WIN_COLORS[name])
+            ax.indicate_inset_zoom(az, edgecolor=WIN_COLORS[name])
     fig.tight_layout(); fig.savefig(os.path.join(out, 'trajectory.png'), dpi=130); plt.close(fig)
 
     panels = [('ex', 'e_x [m]'), ('ey', 'e_y [m]'), ('ephi', 'e_φ [rad]'),

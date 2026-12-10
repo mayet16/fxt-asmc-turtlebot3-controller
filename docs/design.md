@@ -2,7 +2,7 @@
 
 This package implements the fixed-time adaptive sliding mode controller (FxT-ASMC) of
 
-> M. Moudoud and A. Aissaoui, "Fixed-time adaptive sliding mode-based trajectory tracking control for Wheeled Mobile Robot: Theoretical development and real-time implementation", *e-Prime: Advances in Electrical Engineering, Electronics and Energy*, vol. 10, 100830, 2024.
+> B. Moudoud and H. Aissaoui, "Fixed-time adaptive sliding mode-based trajectory tracking control for Wheeled Mobile Robot: Theoretical development and real-time implementation", *e-Prime: Advances in Electrical Engineering, Electronics and Energy*, vol. 10, 100830, 2024.
 
 on the TurtleBot3 Burger. Equation numbers below refer to the paper.
 

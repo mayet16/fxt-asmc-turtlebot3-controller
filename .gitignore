@@ -18,6 +18,7 @@ results/
 
 # Paper PDF (copyrighted, not redistributed)
 *.pdf
+!docs/report.pdf
 
 # Editor backups
 *~

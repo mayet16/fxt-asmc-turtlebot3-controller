@@ -59,7 +59,7 @@ The layout for a large room (circle 1 m, figure-eight 2 × 1 m, `ARENA=large`) i
 | R2 | `bash experiments/real.sh R2` | circle with disturbance: FxT-ASMC vs kinematic only |
 | R3 | `bash experiments/real.sh R3` | figure-eight: clean, then disturbed FxT-ASMC and kinematic only |
 
-Each run is one complete lap of the reference; the robot stops by itself at the end point. Environment variables read by the script: `TAU_V`, `TAU_W`, `V_REF` (reference speed; 0.10 m/s on the small arena keeps the wheels below their 0.22 m/s limit, see `design.md` section 5), `CMD_STAMPED`, `ARENA` (`small` or `large`), `SIZE` (large arena only). Results go to `results/R*/`, with the same figures and `comparison.txt` as in simulation.
+Each run is one complete lap of the reference; the robot stops by itself at the end point. Environment variables read by the script: `TAU_V`, `TAU_W`, `V_REF` (reference speed; 0.10 m/s on the small arena keeps the wheels below their 0.22 m/s limit, see `design.md` section 5), `W_STEP` (size of the d_ω disturbance in rad/s, default 1.5; noise W_STEP/6), `CMD_STAMPED`, `ARENA` (`small` or `large`), `SIZE` (large arena only). Results go to `results/R*/`, with the same figures and `comparison.txt` as in simulation.
 
 ## 5. Safety
 
